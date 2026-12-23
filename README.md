@@ -11,7 +11,7 @@ repository.
 
 ## Use
 
-    go build -o zm .     # needs Go 1.27 or later
+    make install         # needs Go 1.27.5 or later; `make` alone compiles ./zm
     cd some/repository && zm
 
 Press `?` for all keys. The main ones:
@@ -31,8 +31,11 @@ zm remembers one thing, the colouring engine chosen with `t`, in
 
 ## Test
 
-    go test ./...
+    make check                        # formatting, modules, vet, tests, govulncheck, build
+    make test                         # only the tests
+    make screens REPO=path/to/repo    # compare screens in a simulated terminal
     ZM_REPOS=path/to/repo go test ./internal/git     # compare with git on more repositories
-    go build -tags zmdebug -o zm-debug . && python3 test/terminal/screens.py path/to/repo
+
+`make help` lists the rest.
 
 The requirements and design are in `openspec/changes/add-terminal-git-viewer/`.

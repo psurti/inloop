@@ -7,6 +7,10 @@ REPO   ?= .
 
 GOVULNCHECK_VERSION ?= latest
 
+# Go always optimises. These flags drop the symbol table, debugging data and
+# local paths, which makes the program smaller. Crash traces still work.
+PROD_FLAGS := -trimpath -ldflags "-s -w"
+
 .DEFAULT_GOAL := build
 .PHONY: help build prod run install fmt fmt-check tidy tidy-check vet test race screens vuln check
 
@@ -16,16 +20,14 @@ help: ## List the targets
 build: ## Compile ./zm (the default)
 	$(GO) build -o zm .
 
-# Go always optimises. These flags drop the symbol table, debugging data and
-# local paths, which makes the program smaller. Crash traces still work.
 prod: ## Compile a smaller ./zm for everyday use, without debugging data
-	$(GO) build -trimpath -ldflags "-s -w" -o zm .
+	$(GO) build $(PROD_FLAGS) -o zm .
 
 run: build ## Compile and open zm on REPO (default: this one)
 	cd "$(REPO)" && "$(CURDIR)/zm"
 
-install: ## Install zm where go install puts programs
-	$(GO) install .
+install: ## Install the smaller zm where go install puts programs
+	$(GO) install $(PROD_FLAGS) .
 
 fmt: ## Format the Go code
 	$(GO) fmt ./...

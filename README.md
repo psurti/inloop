@@ -22,9 +22,15 @@ Press `?` for all keys. The main ones:
 | `1` `2` `b` | Changes, History, show or hide the sidebar |
 | `n` `p`, `]` `[` | Next and previous change, next and previous file |
 | `f` | Changed lines or full files |
+| `v` | A Markdown file as a rendered page, or its diff |
+| `s` | Side by side or unified. On a page, one page or old and new |
 | `/` or Ctrl+S | Search |
 | `o` | Open the file in the editor git uses |
 | `r` | Refresh |
+
+On a page, changed parts have a `+`, and `-` shows where text was removed. Mermaid
+diagrams are drawn as text. If zm finds that a drawing is incomplete, it shows the
+diagram's source instead.
 
 zm remembers one thing, the colouring engine chosen with `t`, in
 `~/Library/Application Support/zm/`.
@@ -34,6 +40,7 @@ zm remembers one thing, the colouring engine chosen with `t`, in
     make check                        # formatting, modules, vet, tests, govulncheck, build
     make test                         # only the tests
     make screens REPO=path/to/repo    # compare screens in a simulated terminal
+    ZM_DOCS=path/to/folder go test -v -run Documents ./internal/page    # read every Markdown file below it
     ZM_REPOS=path/to/repo go test ./internal/git     # compare with git on more repositories
 
 `make help` lists the rest.

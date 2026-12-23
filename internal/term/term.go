@@ -64,7 +64,7 @@ func (s *screen) style(v view.Style) tcell.Style {
 	if t, ok := s.styles[v]; ok {
 		return t
 	}
-	t := tcell.StyleDefault.Bold(v.Bold)
+	t := tcell.StyleDefault.Bold(v.Bold).Italic(v.Italic).StrikeThrough(v.Strike)
 	switch s.mode {
 	case full:
 		t = t.Foreground(tcell.NewHexColor(int32(v.FG))).Background(tcell.NewHexColor(int32(v.BG)))
@@ -82,6 +82,12 @@ func (s *screen) sgr(v view.Style) string {
 	p := "0"
 	if v.Bold {
 		p += ";1"
+	}
+	if v.Italic {
+		p += ";3"
+	}
+	if v.Strike {
+		p += ";9"
 	}
 	switch s.mode {
 	case full:

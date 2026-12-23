@@ -22,6 +22,8 @@ const (
 type Style struct {
 	FG, BG uint32
 	Bold   bool
+	Italic bool
+	Strike bool
 	Mark   Mark
 }
 

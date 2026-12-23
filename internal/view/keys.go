@@ -144,7 +144,18 @@ func (a *App) common(k string) bool {
 		a.schedule()
 	case "f":
 		a.toggleFull()
+	case "v":
+		if !a.none() {
+			fi, _, _ := a.locate(a.cur)
+			a.togglePage(fi)
+		}
 	case "s":
+		if !a.none() {
+			if f, _, fi := a.row(a.cur); f.md.paged || f.md.next != nil {
+				a.togglePages(fi)
+				break
+			}
+		}
 		a.unified = !a.unified
 		if a.W < 100 {
 			a.msg = "Unified below 100 columns. From 100 columns: " + a.layoutName()
@@ -432,7 +443,7 @@ func (a *App) click(x, y int) {
 	if y < a.top {
 		a.top = y
 	}
-	if a.cfg.split && r.a != r.b {
+	if r.kind == kPage && a.lay[fi].page.two || r.kind != kPage && a.cfg.split && r.a != r.b {
 		a.side = 0
 		if x-a.mainX() > (a.mainW()-2)/2 {
 			a.side = 1
@@ -444,10 +455,14 @@ func (a *App) click(x, y int) {
 			a.openFile()
 			return
 		}
+		if l, s := a.pageLabel(f); s != "" && x >= l && x < l+len(s) {
+			a.togglePage(fi)
+			return
+		}
 		a.toggle(fi)
 	case r.kind == kGap:
 		a.expand(true)
-	case r.kind == kCode:
+	case r.kind == kCode || r.kind == kPage:
 		a.selecting = true
 		a.schedule()
 	}

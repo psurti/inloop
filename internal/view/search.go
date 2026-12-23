@@ -250,6 +250,10 @@ func (a *App) count() {
 			if L == nil {
 				L = js[i].f.layout(c)
 			}
+			if L.page != nil {
+				hits[i] = L.page.hits(m)
+				return
+			}
 			for _, r := range L.rows {
 				if r.kind != kCode {
 					continue
@@ -302,14 +306,23 @@ func (a *App) nextMatch(here bool) {
 				continue
 			}
 		}
+		var memo [2]partHits
 		for k := from; k >= 0 && k < len(L.rows); k += dir {
 			r := &L.rows[k]
-			if r.kind != kCode {
+			best, side := -1, a.side
+			if r.kind == kPage && (n > 0 || k != i || here || f.collapsed) {
+				if s := L.page.starting(r, m, &memo); s >= 0 {
+					best = 0
+					if L.page.two {
+						side = s
+					}
+				}
+			}
+			if r.kind != kCode && best < 0 {
 				continue
 			}
-			best, side := -1, a.side
 			for s, l := range []int32{r.a, r.b} {
-				if l < 0 || s == 1 && r.a == r.b {
+				if r.kind != kCode || l < 0 || s == 1 && r.a == r.b {
 					continue
 				}
 				m.each(f.text.Line(l), func(off, _ int) {
@@ -367,6 +380,12 @@ func (a *App) searchLine() string {
 	}
 	if !a.cfg.full {
 		s += ". Full-file view searches more"
+	}
+	for _, f := range a.doc.files {
+		if f.md.paged && !f.md.two && f.only() < 0 {
+			s += ". Pages leave out removed text"
+			break
+		}
 	}
 	return s
 }

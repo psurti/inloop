@@ -83,6 +83,38 @@ type Colourer struct {
 	reg *tm.Registry
 }
 
+// Budget limits the time for many short pieces, such as the code blocks of a
+// Markdown page.
+type Budget struct{ end time.Time }
+
+func NewBudget() Budget      { return Budget{time.Now().Add(limit)} }
+func (b Budget) Spent() bool { return time.Now().After(b.end) }
+
+// common languages by the names that Markdown files use for them.
+var common = map[string]string{
+	"sh": "sh", "bash": "sh", "shell": "sh", "zsh": "sh", "console": "sh", "js": "js", "javascript": "js", "jsx": "jsx",
+	"ts": "ts", "typescript": "ts", "tsx": "tsx", "py": "py", "python": "py", "rb": "rb", "ruby": "rb", "go": "go",
+	"golang": "go", "rust": "rs", "rs": "rs", "c": "c", "cpp": "cpp", "c++": "cpp", "cs": "cs", "csharp": "cs",
+	"java": "java", "kotlin": "kt", "swift": "swift", "json": "json", "yaml": "yaml", "yml": "yaml", "toml": "toml",
+	"html": "html", "css": "css", "sql": "sql", "diff": "diff", "md": "md", "markdown": "md", "xml": "xml",
+}
+
+// FileFor gives a file name that has a language's usual extension, because
+// both engines choose by file name. It is empty for an unknown language.
+func FileFor(lang string) string {
+	lang = strings.ToLower(lang)
+	if e := common[lang]; e != "" {
+		return "x." + e
+	}
+	if lang == "" {
+		return ""
+	}
+	if l := tsg.DetectLanguageByName(lang); l != nil && len(l.Extensions) > 0 {
+		return "x." + strings.TrimPrefix(l.Extensions[0], ".")
+	}
+	return ""
+}
+
 type span struct{ a, b, c uint32 }
 
 func known(e Engine, path string) bool {

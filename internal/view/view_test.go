@@ -12,8 +12,14 @@ import (
 
 	"zm/internal/colour"
 	"zm/internal/git"
+	"zm/internal/page"
 	"zm/internal/testrepo"
 )
+
+func TestMain(m *testing.M) {
+	page.Child()
+	os.Exit(m.Run())
+}
 
 type driver struct {
 	*App
@@ -32,6 +38,7 @@ func start(t testing.TB, dir string, w, h int) *driver {
 	d.App = New(r, colour.TreeSitter, Hooks{
 		Copy:       func(s string) error { d.clip = s; return nil },
 		SaveEngine: func(e colour.Engine) { d.saved = append(d.saved, e) },
+		Helper:     page.NewHelper(context.Background()),
 	})
 	d.Resize(w, h)
 	d.Start()
@@ -661,6 +668,21 @@ func TestAnything(t *testing.T) {
 	}
 }
 
+// markup makes a random Markdown document.
+func markup(r *rand.Rand) string {
+	var b strings.Builder
+	for range r.Intn(30) {
+		n := r.Intn(9)
+		b.WriteString([]string{
+			fmt.Sprintf("## Title %d\n\n", n), "Some *text* with a [link](http://a.b) \nand more of it " + strings.Repeat("words ", n*9) + "\n\n",
+			fmt.Sprintf("- item %d\n- other\n  - inner\n\n", n), "| a | b |\n|---|--:|\n| 1 | " + strings.Repeat("wide ", n*6) + "|\n| x | y | z |\n\n",
+			"```go\nfunc x() {}\n\n\treturn " + strings.Repeat("long", n*20) + "\n```\n\n", "> quoted\n> \u65e5\u672c \U0001f44d\U0001f3fd\n\n", "\n\n---\n\n<b>\n\n",
+			fmt.Sprintf("```mermaid\nflowchart LR\n  a%d[One] -->|go| b[Two]\n```\n\n", n), "[d]: http://x.y\n", "Note[^1]\r\n\r\n[^1]: Foot\r\n\r\n",
+		}[r.Intn(10)])
+	}
+	return b.String()
+}
+
 func anything(t *testing.T, seed int64) {
 	g := testrepo.New(t)
 	r := rand.New(rand.NewSource(seed))
@@ -675,6 +697,10 @@ func anything(t *testing.T, seed int64) {
 	change := func() {
 		for i := range 14 {
 			if r.Intn(3) > 0 {
+				if i%2 == 0 {
+					g.Write(fmt.Sprintf("d%d/f%d.md", i%3, i), markup(r))
+					continue
+				}
 				g.Write(fmt.Sprintf("d%d/f%d.go", i%3, i), text())
 			}
 		}
@@ -685,7 +711,7 @@ func anything(t *testing.T, seed int64) {
 	g.Commit("two")
 	change()
 	d := start(t, g.Dir, 160, 30)
-	keys := strings.Fields("ctrl+n ctrl+p ctrl+v pgup home end n p ] [ enter c e E f s b { } 1 2 tab t m y Y left right esc ctrl+g / ctrl+s ctrl+r n i f ? r o 1 enter down down up")
+	keys := strings.Fields("ctrl+n ctrl+p ctrl+v pgup home end n p ] [ enter c e E f s b { } 1 2 tab t m y Y left right esc ctrl+g / ctrl+s ctrl+r n i f ? r o 1 enter down down up v v v v s")
 	kept, edges := 0, 0
 	for i := range 6000 {
 		if r.Intn(60) == 0 {
@@ -709,7 +735,7 @@ func anything(t *testing.T, seed int64) {
 			view = !searching
 		default:
 			k := keys[r.Intn(len(keys))]
-			view = !searching && !d.sideFocus && d.ask == nil && !d.help && strings.Contains(" f s b t { } ", " "+k+" ")
+			view = !searching && !d.sideFocus && d.ask == nil && !d.help && strings.Contains(" f s b t { } v ", " "+k+" ")
 			d.Key(k)
 		}
 		d.Quit, d.Edit = false, nil

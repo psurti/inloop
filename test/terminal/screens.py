@@ -4,7 +4,7 @@ usage: go build -tags zmdebug -o zm-debug . && python3 test/terminal/screens.py 
 import random,sys
 from zm import *
 random.seed(7); tot=bad=0
-keys=['\x0e']*3+['\x16','\x1b[B','\x10','\x1b[5~','n','n','p',']','[','f','s','b','\r','e','E','c','\x1b[H','\x1b[F','\x1b[<65;60;10M','\x1b[<64;60;10M','\x1b[<0;60;12M\x1b[<0;60;12m','\x1b[<0;30;8M\x1b[<0;30;8m','/line\r','\x07','?','2','1','\r','}','{','m','r','t','\x1bv','\x1b>','\t','\x1b[<0;38;9M\x1b[<32;55;9M\x1b[<0;55;9m']
+keys=['\x0e']*3+['\x16','\x1b[B','\x10','\x1b[5~','n','n','p',']','[','f','s','b','\r','e','E','c','\x1b[H','\x1b[F','\x1b[<65;60;10M','\x1b[<64;60;10M','\x1b[<0;60;12M\x1b[<0;60;12m','\x1b[<0;30;8M\x1b[<0;30;8m','/line\r','\x07','?','2','1','\r','}','{','m','r','t','v','v','\x1bv','\x1b>','\t','\x1b[<0;38;9M\x1b[<32;55;9M\x1b[<0;55;9m']
 for repo in sys.argv[1:]:
   for apple in (True,False):
     for w,h in ((120,30),(200,50),(90,24)):

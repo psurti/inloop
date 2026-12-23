@@ -144,8 +144,8 @@ func (a *App) drawBar(f *Frame) {
 	h, tot := a.body(), max(a.total(), 1)
 	if len(a.barMarks) != h {
 		a.barMarks = make([]bool, h)
-		if a.cfg.full {
-			for i, L := range a.lay {
+		for i, L := range a.lay {
+			if a.cfg.full || L.page != nil {
 				for _, m := range L.marks {
 					a.barMarks[min(h-1, (a.tops[i]+int(m))*h/max(tot, h))] = true
 				}
@@ -217,6 +217,10 @@ func (a *App) drawHead(f *Frame, x, y, w, fi int, c look) {
 		b.FG = fgAccent
 		f.text(l, y, end, openText, b)
 		n = l
+		if pl, s := a.pageLabel(d); s != "" {
+			f.text(pl, y, end, s, b)
+			n = pl
+		}
 	}
 	n--
 	k = f.text(x+1, y, n, arrow, mut)
@@ -255,13 +259,21 @@ func (a *App) drawRow(f *Frame, x, y, w, fi int, r *vrow, in int, c look) {
 		s := fmt.Sprintf("   \u22ef  %d unchanged lines", r.b-r.a)
 		if r.kind == kInfo {
 			st.BG, s = bgMain, ""
-			if int(r.unit) < len(d.facts) {
+			if r.unit == noText {
+				s = "   This version has no text"
+				if r.change {
+					s = "-" + s[1:]
+				}
+			} else if int(r.unit) < len(d.facts) {
 				s = "   " + d.facts[r.unit]
 				if d.Group == doc.Conflicted || d.problem != "" {
 					st.FG = fgWarn
 				}
 			} else if in == 0 {
 				s = "   Loading"
+				if d.hasText() && d.md.paged {
+					s = "   Preparing the page"
+				}
 			}
 		}
 		if c.cur || c.pick {
@@ -269,6 +281,8 @@ func (a *App) drawRow(f *Frame, x, y, w, fi int, r *vrow, in int, c look) {
 		}
 		f.fill(x, y, w, st)
 		f.text(x, y, x+w, s, st)
+	case kPage:
+		a.drawPage(f, x, y, w, d, a.lay[fi], r, c)
 	case kCode:
 		switch {
 		case d.message:
@@ -669,7 +683,8 @@ func (a *App) helpLines() []help {
 		{"1  2", "Changes, History"}, {"b", "show or hide the sidebar"},
 		{"{  }, or drag its edge", "narrower, wider sidebar"}, {"Tab", "between sidebar and diff"},
 		{"/  Ctrl+S  Ctrl+R", "search; again for next, previous"},
-		{"f", "changed lines or full files"}, {"s", "side by side or unified"},
+		{"f", "changed lines or full files"}, {"s", "side by side or unified; on a page, one or two"},
+		{"v", "a Markdown file as a rendered page, or its diff"},
 		{"t", "colours: tree-sitter or TextMate"}, {"r", "refresh"},
 		{"Esc  Ctrl+G", "close what is open"}, {"?", "this help"}, {"q", "quit"},
 	}

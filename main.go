@@ -13,6 +13,7 @@ import (
 	"zm/internal/colour"
 	"zm/internal/doc"
 	"zm/internal/git"
+	"zm/internal/page"
 	"zm/internal/term"
 	"zm/internal/view"
 )
@@ -25,7 +26,11 @@ usage: zm
 Press ? inside zm for its keys. Set NO_COLOR=1 to turn colour off.
 `
 
-func main() { os.Exit(run()) }
+func main() {
+	doc.AppleTerminal = os.Getenv("TERM_PROGRAM") == "Apple_Terminal"
+	page.Child() // does not return in a hidden copy
+	os.Exit(run())
+}
 
 func run() int {
 	if len(os.Args) > 1 {
@@ -54,7 +59,6 @@ func run() int {
 	if err != nil {
 		return fail(err)
 	}
-	doc.AppleTerminal = os.Getenv("TERM_PROGRAM") == "Apple_Terminal"
 	wake := make(chan struct{}, 1)
 	a := view.New(repo, loadEngine(), view.Hooks{
 		Wake: func() {
@@ -65,6 +69,7 @@ func run() int {
 		},
 		Copy:       term.Copy,
 		SaveEngine: saveEngine,
+		Helper:     page.NewHelper(ctx),
 	})
 	sig, err := term.Run(a, wake)
 	if err != nil {

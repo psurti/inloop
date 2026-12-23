@@ -35,6 +35,16 @@ func (a *App) copyLines() {
 	fe, e, _ := a.locate(to)
 	for ; fi <= fe; fi, i = fi+1, 0 {
 		f, L := a.doc.files[fi], a.lay[fi]
+		if L.page != nil {
+			end := len(L.rows)
+			if fi == fe {
+				end = e + 1
+			}
+			s, k := f.copySource(L.page, L.rows[i:end], a.side)
+			b.WriteString(s)
+			n += k
+			continue
+		}
 		for ; i < len(L.rows) && (fi < fe || i <= e); i++ {
 			r := &L.rows[i]
 			if r.kind != kCode {
@@ -86,8 +96,8 @@ func (a *App) openFile() {
 	path := a.repo.Working(f.Path)
 	line := 0 // counted from 1 in the new text; 0 if not known
 	t := f.text
-	if f.hasText() && r.kind == kCode {
-		for u := r.unit; u < int32(len(t.Units)); u++ { // a removed line: the next one
+	if f.hasText() && (r.kind == kCode || r.kind == kPage) {
+		for u := a.mark().unit; u < int32(len(t.Units)); u++ { // a removed line: the next one
 			if t.Units[u].N >= 0 {
 				line = t.Number(u, 1)
 				break

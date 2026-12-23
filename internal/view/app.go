@@ -11,6 +11,7 @@ import (
 	"zm/internal/colour"
 	"zm/internal/doc"
 	"zm/internal/git"
+	"zm/internal/page"
 )
 
 // document is what the main area shows: one commit, or all uncommitted files.
@@ -23,11 +24,12 @@ type document struct {
 
 // place is a line that survives any change of layout.
 type place struct {
-	file int
-	kind uint8
-	unit int32
-	side int // 0 old, 1 new
-	off  int // columns into a wrapped line
+	file  int
+	kind  uint8
+	unit  int32
+	side  int  // 0 old, 1 new
+	off   int  // columns into a wrapped line, or bytes into the source of a page
+	blank bool // the empty row between two parts of a page
 }
 
 const (
@@ -51,6 +53,7 @@ type Hooks struct {
 	Wake       func()             // ask for another round of the loop
 	Copy       func(string) error // put text on the clipboard
 	SaveEngine func(colour.Engine)
+	Helper     *page.Helper // reads Markdown and draws diagrams
 }
 
 type App struct {
@@ -84,6 +87,8 @@ type App struct {
 	loading, painting int
 	paint             chan func(*colour.Colourer)
 	engine            colour.Engine
+	helper            *page.Helper
+	drawing           map[page.Want]bool // diagrams that are being drawn
 
 	sidebar
 	history
@@ -104,7 +109,7 @@ type App struct {
 }
 
 func New(repo *git.Repo, engine colour.Engine, h Hooks) *App {
-	a := &App{repo: repo, engine: engine, hooks: h, side: 1, doc: &document{empty: "Loading"}, tops: []int{0}}
+	a := &App{repo: repo, engine: engine, hooks: h, side: 1, doc: &document{empty: "Loading"}, tops: []int{0}, helper: h.Helper, drawing: map[page.Want]bool{}}
 	a.sidebar = sidebar{tab: tabChanges, want: 38}
 	a.changes = &document{empty: "Loading"}
 	a.paint = make(chan func(*colour.Colourer), 256)
@@ -271,6 +276,7 @@ func (a *App) open(d *document) {
 	a.side, a.pick = 1, nil
 	a.closeSearch()
 	wraps.Clear()
+	drawings.Clear()
 	a.lay = nil
 	a.relayout(place{}, 0)
 	a.cur, a.top = 0, 0
@@ -317,8 +323,8 @@ const (
 )
 
 func (a *App) config() config {
-	c := config{full: a.cfg.full, split: !a.unified && a.W >= 100}
 	w := a.mainW() - 1 // the scrollbar
+	c := config{full: a.cfg.full, split: !a.unified && a.W >= 100, page: w, wide: a.W >= 100}
 	if c.split {
 		c.cols = (w-1)/2 - gutter
 	} else {
@@ -358,6 +364,9 @@ func (a *App) placeAt(y int) place {
 			p.side = 0
 		}
 	}
+	if r.kind == kPage {
+		a.lay[fi].page.placeOf(r, &p)
+	}
 	return p
 }
 
@@ -376,6 +385,14 @@ func (a *App) find(p place) int {
 	}
 	L := a.lay[p.file]
 	best, dist := 0, int32(1<<30)
+	if p.kind == kPage || L.page != nil && (p.kind == kCode || p.kind == kGap) {
+		if L.page != nil {
+			if i := L.page.find(p); i >= 0 {
+				return a.tops[p.file] + L.y(i)
+			}
+		}
+		p.kind = kCode
+	}
 	switch p.kind {
 	case kCode, kGap:
 		for i := range L.rows {
@@ -555,6 +572,7 @@ func (a *App) schedule() {
 			})
 		})
 	}
+	a.schedulePages(order)
 	e := a.engine
 	order(func(i int) bool {
 		f := fs[i]
@@ -601,6 +619,7 @@ func (a *App) loader(d *document, ids []int) func() []git.Loaded {
 func (f *file) take(g git.Loaded) {
 	f.loaded, f.queued = true, false
 	f.colours, f.shade = [2]*[2]colour.Spans{}, nil
+	f.md.parsed = parsed{}
 	f.facts = f.Facts()
 	if g.Err != nil {
 		f.problem = "Could not load: " + g.Err.Error()
@@ -631,8 +650,8 @@ func (a *App) Ready() bool {
 	if !a.started || a.refreshing || a.opening {
 		return false
 	}
-	for _, f := range a.doc.files {
-		if f.waiting() || f.queued || f.hasText() && !f.message && f.colours[a.engine] == nil {
+	for i, f := range a.doc.files {
+		if !a.pagesReady(i) || f.waiting() || f.queued || f.hasText() && !f.message && f.colours[a.engine] == nil {
 			return false
 		}
 	}
@@ -771,6 +790,9 @@ func (a *App) swap(s *git.State, next *document, tries int) {
 		})
 		return
 	}
+	if tries < 5 && a.readNext(s, next, to, tries) {
+		return
+	}
 	p, row := a.mark(), a.cur-a.top
 	old := a.doc
 	if a.searching {
@@ -786,7 +808,10 @@ func (a *App) swap(s *git.State, next *document, tries int) {
 		n.collapsed, n.wanted = f.collapsed, f.wanted
 		if n.hasText() && f.hasText() && n.text.Buf == f.text.Buf {
 			n.text, n.expand, n.colours, n.shade = f.text, f.expand, f.colours, f.shade
+			n.md.parsed = f.md.parsed
+			n.md.parsed.reading, n.md.parsed.colouring = [2]bool{}, [2][2]bool{}
 		}
+		a.keepPage(f, n)
 	}
 	a.gen++
 	a.loading, a.painting = 0, 0
@@ -825,7 +850,8 @@ func follow(old, next *document, to map[int]int, p place) place {
 	}
 	f, n := old.files[p.file], next.files[k]
 	q := place{file: k, kind: p.kind, unit: p.unit, side: p.side, off: p.off}
-	if p.kind != kCode && p.kind != kGap || !f.hasText() || !n.hasText() || f.text == n.text {
+	q.blank = p.blank
+	if p.kind != kCode && p.kind != kGap && p.kind != kPage || !f.hasText() || !n.hasText() || f.text == n.text {
 		return q
 	}
 	side := p.side

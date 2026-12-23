@@ -26,6 +26,7 @@ type file struct {
 	shade                     map[int32][4]uint32
 	colours                   [2]*[2]colour.Spans // one for each engine
 	colouring                 [2]bool
+	md                        markdown
 }
 
 func (f *file) hasText() bool { return f.loaded && f.text != nil && f.problem == "" }
@@ -35,6 +36,7 @@ const (
 	kInfo        // a fact about the file, or a notice
 	kGap         // hidden unchanged lines
 	kCode
+	kPage // a row of a Markdown page
 )
 
 // vrow is one line, or one pair of lines, and h screen rows high.
@@ -51,12 +53,15 @@ type fileLayout struct {
 	ys    []int32 // start of every 64th row, for quick lookup
 	h     int
 	marks []int32 // screen rows that hold changes
+	page  *pageRows
 }
 
 type config struct {
 	split, full bool
-	cols        int // columns of code on each side
-	one         int // columns of text that is compared with nothing
+	cols        int  // columns of code on each side
+	one         int  // columns of text that is compared with nothing
+	page        int  // columns of a file's rows, and so of a Markdown page
+	wide        bool // there is room for two pages
 }
 
 func (c config) width(r *vrow) int {
@@ -162,6 +167,10 @@ func (f *file) layout(c config) *fileLayout {
 			h = max(1, f.Added, f.Removed)
 		}
 		add(vrow{unit: int32(len(f.facts)), a: -1, b: -1, h: int32(h), kind: kInfo})
+		return L
+	}
+	if f.md.paged {
+		f.layoutPage(c, L, add)
 		return L
 	}
 	if len(t.Starts) == 0 && !(t.One && len(t.Units) > 0) {

@@ -8,13 +8,18 @@ REPO   ?= .
 GOVULNCHECK_VERSION ?= latest
 
 .DEFAULT_GOAL := build
-.PHONY: help build run install fmt fmt-check tidy tidy-check vet test race screens vuln check
+.PHONY: help build prod run install fmt fmt-check tidy tidy-check vet test race screens vuln check
 
 help: ## List the targets
 	@awk -F ':.*## ' '/^[a-z-]+:.*## / { printf "  %-12s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
 
 build: ## Compile ./zm (the default)
 	$(GO) build -o zm .
+
+# Go always optimises. These flags drop the symbol table, debugging data and
+# local paths, which makes the program smaller. Crash traces still work.
+prod: ## Compile a smaller ./zm for everyday use, without debugging data
+	$(GO) build -trimpath -ldflags "-s -w" -o zm .
 
 run: build ## Compile and open zm on REPO (default: this one)
 	cd "$(REPO)" && "$(CURDIR)/zm"

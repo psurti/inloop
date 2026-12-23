@@ -38,4 +38,7 @@ zm remembers one thing, the colouring engine chosen with `t`, in
 
 `make help` lists the rest.
 
-The requirements and design are in `openspec/changes/add-terminal-git-viewer/`.
+## Documents
+
+Briefs, specs, decision records and reviews are in a separate repository, `zm-docs`,
+normally in the folder beside this one. Do not add them here.

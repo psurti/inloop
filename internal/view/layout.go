@@ -7,6 +7,7 @@ import (
 
 	"zm/internal/colour"
 	"zm/internal/doc"
+	"zm/internal/page"
 )
 
 // file is a changed file with everything the view keeps about it.
@@ -58,10 +59,11 @@ type fileLayout struct {
 
 type config struct {
 	split, full bool
-	cols        int  // columns of code on each side
-	one         int  // columns of text that is compared with nothing
-	page        int  // columns of a file's rows, and so of a Markdown page
-	wide        bool // there is room for two pages
+	cols        int       // columns of code on each side
+	one         int       // columns of text that is compared with nothing
+	page        int       // columns of a file's rows, and so of a Markdown page
+	cell        page.Cell // the size of a character, if diagrams are pictures
+	wide        bool      // there is room for two pages
 }
 
 func (c config) width(r *vrow) int {

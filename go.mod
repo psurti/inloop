@@ -10,6 +10,7 @@ require (
 	github.com/odvcencio/gotreesitter v0.59.0
 	github.com/yuin/goldmark v1.8.8
 	github.com/zkrebbekx/go-mermaid v0.4.3
+	golang.org/x/image v0.49.0
 )
 
 require (
@@ -17,6 +18,8 @@ require (
 	github.com/eugenioenko/regexp2/v2 v2.8.4 // indirect
 	github.com/gdamore/encoding v1.0.1 // indirect
 	github.com/lucasb-eyer/go-colorful v1.4.1 // indirect
+	github.com/srwiley/oksvg v0.1.0 // indirect
+	github.com/srwiley/rasterx v0.0.0-20261128041338-3ef3aeed05cd // indirect
 	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/term v0.46.0 // indirect
 	golang.org/x/text v0.45.0 // indirect

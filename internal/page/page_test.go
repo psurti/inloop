@@ -54,7 +54,7 @@ func TestDocuments(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		fmt.Println(dump(d, d.Layout(100, func(s string, w int) *Drawing { return h.Draw(Want{s, w}) })))
+		fmt.Println(dump(d, d.Layout(100, func(s string, w int) *Drawing { return h.Draw(Want{Src: s, W: w}) })))
 	}
 	dir := os.Getenv("ZM_DOCS")
 	if dir == "" {
@@ -78,7 +78,7 @@ func TestDocuments(t *testing.T) {
 		for _, q := range Read([]byte(s)).Parts {
 			if q.Kind == Diagram {
 				drawings++
-				reasons[h.Draw(Want{q.Text, 112}).Reason]++
+				reasons[h.Draw(Want{Src: q.Text, W: 112}).Reason]++
 			}
 		}
 		return nil
@@ -269,7 +269,7 @@ func TestReasons(t *testing.T) {
 		}
 	}
 	h := NewHelper(context.Background())
-	if g := h.Draw(Want{"sequenceDiagram\n  A->>B: Hi", 80}); g.Reason != "" || len(g.Lines) == 0 {
+	if g := h.Draw(Want{Src: "sequenceDiagram\n  A->>B: Hi", W: 80}); g.Reason != "" || len(g.Lines) == 0 {
 		t.Errorf("%+v", g)
 	}
 }

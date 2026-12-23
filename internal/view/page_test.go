@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"zm/internal/page"
 	"zm/internal/testrepo"
 )
 
@@ -286,6 +287,63 @@ func TestDiagrams(t *testing.T) {
 	d.Resize(300, 200)
 	d.settle()
 	d.hasNot("Turned to run")
+}
+
+func TestDiagramPictures(t *testing.T) {
+	g := testrepo.New(t)
+	g.Write("d.md", "# D\n\nBefore.\n\n```mermaid\nsequenceDiagram\n  Alice->>Bob: Hello there\n```\n\nEnd.\n")
+	d := start(t, g.Dir, 120, 60)
+	d.SetCell(page.Cell{W: 18, H: 34})
+	d.press("v")
+	shown := func() (n int, x int) {
+		f := d.Frame()
+		x = f.W
+		for i, c := range f.C {
+			if c.Pic != nil {
+				n, x = n+1, min(x, i%f.W)
+			}
+		}
+		return
+	}
+	all, left := shown()
+	if all == 0 {
+		t.Fatalf("no picture:\n%s", d.screen())
+	}
+	d.has("Before.", "End.")
+	d.hasNot("Alice", "sequenceDiagram")
+
+	d.goTo("Before.")
+	d.press("down", "down", "down")
+	if !strings.Contains(d.here(), "\u25b8") {
+		t.Errorf("no pointer: %s", d.here())
+	}
+	d.press("y")
+	if d.clip != "```mermaid\nsequenceDiagram\n  Alice->>Bob: Hello there\n```" {
+		t.Errorf("%q", d.clip)
+	}
+	d.press("?")
+	if n, _ := shown(); n >= all {
+		t.Errorf("help covers nothing: %d of %d", n, all)
+	}
+	d.press("esc")
+	if n, _ := shown(); n != all {
+		t.Errorf("%d of %d are back", n, all)
+	}
+	d.press("home", "/")
+	d.typed("alice->>")
+	d.has("1 match")
+	d.press("enter")
+	if !strings.Contains(d.here(), "\u25b8") {
+		t.Errorf("not found in the picture: %s", d.here())
+	}
+	d.Resize(170, 60)
+	d.settle()
+	if n, x := shown(); n != all || x <= left {
+		t.Errorf("beside the sidebar: %d cells from column %d, before %d from %d", n, x, all, left)
+	}
+	d.SetCell(page.Cell{})
+	d.settle()
+	d.has("Alice", "Hello there")
 }
 
 func TestPageButton(t *testing.T) {

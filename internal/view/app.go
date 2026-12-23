@@ -87,6 +87,7 @@ type App struct {
 	loading, painting int
 	paint             chan func(*colour.Colourer)
 	engine            colour.Engine
+	cell              page.Cell // zero if diagrams are drawn as text
 	helper            *page.Helper
 	drawing           map[page.Want]bool // diagrams that are being drawn
 
@@ -324,7 +325,7 @@ const (
 
 func (a *App) config() config {
 	w := a.mainW() - 1 // the scrollbar
-	c := config{full: a.cfg.full, split: !a.unified && a.W >= 100, page: w, wide: a.W >= 100}
+	c := config{full: a.cfg.full, split: !a.unified && a.W >= 100, page: w, wide: a.W >= 100, cell: a.cell}
 	if c.split {
 		c.cols = (w-1)/2 - gutter
 	} else {

@@ -26,19 +26,23 @@ type Line struct {
 	Code  bool  // has the background of a code block, from X on
 	X     int32
 	Segs  []Seg
+	Pic   *Picture // the row shows row PicY of a picture
+	PicY  int32
 }
 
-// Drawing is a diagram as text, or the reason why there is none.
+// Drawing is a diagram as text or as a picture, or the reason why there is none.
 type Drawing struct {
 	Lines  []string
 	Reason string
 	Turned bool
+	Pic    *Picture // instead of Lines
 }
 
 // Want is a diagram that has not been drawn for this width yet.
 type Want struct {
-	Src string
-	W   int
+	Src  string
+	W    int
+	Cell Cell // draw a picture, if this is not zero
 }
 
 type Lines struct {
@@ -279,7 +283,7 @@ func (m *maker) diagram(i, w int) {
 	from, end := p.src(0), p.src(int32(len(p.Text)))
 	g := m.draw(p.Text, w)
 	if g == nil {
-		m.Wants = append(m.Wants, Want{p.Text, w})
+		m.Wants = append(m.Wants, Want{Src: p.Text, W: w})
 	}
 	if g == nil || g.Reason != "" {
 		if g != nil {
@@ -290,10 +294,17 @@ func (m *maker) diagram(i, w int) {
 		m.text(i, p.Text, w, Line{Code: true}, false, g == nil)
 		return
 	}
-	n := len(g.Lines)
 	if g.Turned {
 		m.put(i, m.d.Starts[p.From], true, Line{}, Seg{W: int32(w), S: "Turned to run from top to bottom, so that it fits", St: Dim})
 	}
+	if g.Pic != nil {
+		for k := range g.Pic.Rows {
+			at := from + int32(int64(end-from)*int64(k)/int64(g.Pic.Rows))
+			m.put(i, at, k == 0 && !g.Turned, Line{Pic: g.Pic, PicY: int32(k)})
+		}
+		return
+	}
+	n := len(g.Lines)
 	for k, s := range g.Lines { // a row stands for the same share of the source
 		at := from + int32(int64(end-from)*int64(k)/int64(max(n, 1)))
 		m.put(i, at, k == 0 && !g.Turned, Line{}, Seg{W: int32(w), S: s})

@@ -51,7 +51,7 @@ class VT:
         while p<len(s.buf):
             m=s.R.match(s.buf,p)
             if not m:
-                if s.buf[p]=='\x1b' and len(s.buf)-p<4000: break
+                if s.buf[p]=='\x1b' and len(s.buf)-p<4000000: break
                 s.un.add(repr(s.buf[p:p+8])); p+=1; continue
             if m.end()==len(s.buf) and m.group(0)[0]>=' ' and not quiet: break # the last character may not be complete
             k=m.group(0); p=m.end()

@@ -711,6 +711,9 @@ func anything(t *testing.T, seed int64) {
 	g.Commit("two")
 	change()
 	d := start(t, g.Dir, 160, 30)
+	if seed%2 == 1 {
+		d.SetCell(page.Cell{W: 18, H: 34})
+	}
 	keys := strings.Fields("ctrl+n ctrl+p ctrl+v pgup home end n p ] [ enter c e E f s b { } 1 2 tab t m y Y left right esc ctrl+g / ctrl+s ctrl+r n i f ? r o 1 enter down down up v v v v s")
 	kept, edges := 0, 0
 	for i := range 6000 {

@@ -52,11 +52,26 @@ type pageRows struct {
 // drawings remembers finished diagrams, like wraps.
 var drawings sync.Map // page.Want -> *page.Drawing
 
-func drawing(src string, w int) *page.Drawing {
-	if v, ok := drawings.Load(page.Want{Src: src, W: w}); ok {
+func drawing(w page.Want) *page.Drawing {
+	if v, ok := drawings.Load(w); ok {
 		return v.(*page.Drawing)
 	}
 	return nil
+}
+
+// SetCell says how large a character is, so that diagrams can be pictures. With
+// a size of zero they are text.
+func (a *App) SetCell(c page.Cell) {
+	if c.W <= 0 || c.H <= 0 {
+		c = page.Cell{}
+	}
+	if c == a.cell {
+		return
+	}
+	a.cell = c
+	if a.lay != nil {
+		a.change(nil, func() {})
+	}
 }
 
 const gutterPage = 3
@@ -277,6 +292,7 @@ func (a *App) schedulePages(order func(func(int) bool)) {
 				continue
 			}
 			for _, w := range l.Wants {
+				w.Cell = a.cfg.cell
 				if len(a.drawing) >= 3 {
 					break
 				}
@@ -289,7 +305,7 @@ func (a *App) schedulePages(order func(func(int) bool)) {
 }
 
 func (a *App) draw(w page.Want) {
-	if a.drawing[w] || drawing(w.Src, w.W) != nil {
+	if a.drawing[w] || drawing(w) != nil {
 		return
 	}
 	a.drawing[w] = true
@@ -299,7 +315,7 @@ func (a *App) draw(w page.Want) {
 			delete(a.drawing, w)
 			drawings.Store(w, g)
 			for i, l := range a.lay {
-				if l != nil && l.page != nil && l.page.wants(w) {
+				if q := (page.Want{Src: w.Src, W: w.W}); l != nil && l.page != nil && l.page.wants(q) {
 					a.lay[i], a.stale = nil, true
 				}
 			}
@@ -470,7 +486,7 @@ func (f *file) layoutPage(c config, L *fileLayout, add func(vrow)) {
 	for _, s := range f.sides(two) {
 		v := f.md.parsed.docs[s]
 		p.docs[s] = v
-		p.lines[s] = v.Layout(w, drawing)
+		p.lines[s] = v.Layout(w, func(src string, w int) *page.Drawing { return drawing(page.Want{Src: src, W: w, Cell: c.cell}) })
 		p.rowOf[s] = make([]int32, len(p.lines[s].All))
 		p.setSigns(f.text, s)
 	}
@@ -855,6 +871,15 @@ func (a *App) drawPageSide(f *Frame, x, y, w int, d *file, p *pageRows, side int
 	}
 	if ln.Blank && len(ln.Segs) == 0 {
 		return
+	}
+	if ln.Pic != nil {
+		plain := Style{FG: fgText, BG: bgMain}
+		for k := range min(ln.Pic.Cols, end-x0-int(ln.X)) {
+			f.C[y*f.W+x0+int(ln.X)+k] = Cell{S: " ", St: plain, Pic: ln.Pic, PX: int16(k), PY: int16(ln.PicY)}
+		}
+		if c.cur { // a picture cannot be highlighted
+			f.put(x+1, y, "\u25b8", 1, false, dress(base, page.Accent))
+		}
 	}
 	text := p.lines[side].Shown(part)
 	var m matcher

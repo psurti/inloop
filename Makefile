@@ -56,6 +56,7 @@ race: ## Run the tests with the race detector
 screens: ## Compare zm's screens on REPO in a simulated terminal
 	$(GO) build -tags zmdebug -o zm-debug .
 	$(PYTHON) test/terminal/screens.py "$(REPO)"
+	$(PYTHON) test/terminal/pictures.py
 
 vuln: ## Check the code and its modules for known vulnerabilities (needs the network)
 	$(GO) run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...

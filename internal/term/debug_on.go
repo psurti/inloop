@@ -5,6 +5,7 @@ package term
 import (
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/gdamore/tcell/v3"
@@ -46,6 +47,11 @@ func (h *handler) drawn(f *view.Frame) {
 	}
 	d.waits = d.waits[:0]
 	if p := os.Getenv("ZM_DUMP"); p != "" {
+		var pic strings.Builder
+		for _, r := range rects(f) {
+			fmt.Fprintf(&pic, "%d %d %d %d %d %d %d\n", h.s.pics.sent[r.pic], r.px, r.py, r.w, r.h, r.x, r.y)
+		}
+		os.WriteFile(p+".pic", []byte(pic.String()), 0o600)
 		os.WriteFile(p+".new", []byte(fmt.Sprintf("%d %v\n%s", d.n, h.a.Ready(), f.Dump())), 0o600)
 		os.Rename(p+".new", p)
 	}

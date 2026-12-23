@@ -6,6 +6,7 @@ import (
 	"github.com/clipperhouse/displaywidth"
 
 	"zm/internal/doc"
+	"zm/internal/page"
 )
 
 // Mark says what a colour means, for terminals that show no colour.
@@ -32,6 +33,9 @@ type Cell struct {
 	S   string
 	St  Style
 	odd bool // stands for a character that an overlay will draw
+	// Pic is a picture that covers the cell with its column PX, row PY.
+	Pic    *page.Picture
+	PX, PY int16
 }
 
 // Overlay is a character that is drawn over the finished screen at an exact
@@ -79,7 +83,7 @@ func (f *Frame) put(x, y int, s string, w int, odd bool, st Style) int {
 	switch {
 	case odd:
 		for i := range c {
-			c[i] = Cell{"\u00b7", st, true} // placeholder, covered by the overlay
+			c[i] = Cell{S: "\u00b7", St: st, odd: true} // placeholder, covered by the overlay
 		}
 		f.Over = append(f.Over, Overlay{x, y, w, s, st})
 	case w == 1:

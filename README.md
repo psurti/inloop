@@ -29,8 +29,9 @@ Press `?` for all keys. The main ones:
 | `r` | Refresh |
 
 On a page, changed parts have a `+`, and `-` shows where text was removed. Mermaid
-diagrams are drawn as text. If zm finds that a drawing is incomplete, it shows the
-diagram's source instead.
+diagrams are pictures in iTerm2 3.7 or later, and drawn as text in macOS Terminal,
+inside tmux, with `NO_COLOR`, and if the pictures' font lacks a letter. If zm finds
+that a text drawing is incomplete, it shows the diagram's source instead.
 
 zm remembers one thing, the colouring engine chosen with `t`, in
 `~/Library/Application Support/zm/`.

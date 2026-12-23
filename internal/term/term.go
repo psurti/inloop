@@ -3,6 +3,7 @@
 package term
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -34,7 +35,9 @@ func detect() colours {
 	return by256
 }
 
-// tty adds exactly placed characters to the end of each frame.
+const syncEnd = "\x1b[?2026l"
+
+// tty adds pictures and exactly placed characters to the end of each frame.
 type tty struct {
 	tcell.Tty
 	over []byte
@@ -43,7 +46,12 @@ type tty struct {
 func (t *tty) Write(b []byte) (int, error) {
 	n := len(b)
 	if len(t.over) > 0 {
-		b = append(append([]byte(nil), b...), t.over...)
+		b = append([]byte(nil), b...)
+		if i := bytes.LastIndex(b, []byte(syncEnd)); i >= 0 { // show everything at once
+			b = append(b[:i], b[i+len(syncEnd):]...)
+			t.over = append(t.over, syncEnd...)
+		}
+		b = append(b, t.over...)
 		t.over = nil
 	}
 	if _, err := t.Tty.Write(b); err != nil {
@@ -58,6 +66,7 @@ type screen struct {
 	mode   colours
 	styles map[view.Style]tcell.Style
 	last   []view.Overlay
+	pics   pictures
 }
 
 func (s *screen) style(v view.Style) tcell.Style {
@@ -128,7 +137,7 @@ func (s *screen) draw(f *view.Frame) {
 			s.Put(i%f.W, i/f.W, c.S, s.style(c.St))
 		}
 	}
-	s.tty.over = s.overlay(f)
+	s.tty.over = append(s.pics.update(f), s.overlay(f)...)
 	s.Show()
 	if len(s.tty.over) > 0 { // tcell had nothing to write
 		o := s.tty.over
@@ -181,6 +190,7 @@ func Run(a *view.App, wake <-chan struct{}) (sig os.Signal, err error) {
 		return nil, err
 	}
 	defer func() {
+		s.wipe()
 		s.Fini()
 		if r := recover(); r != nil {
 			err = fmt.Errorf("internal error: %v", r)
@@ -194,9 +204,11 @@ func Run(a *view.App, wake <-chan struct{}) (sig os.Signal, err error) {
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	defer signal.Stop(stop)
+	s.pics.on = canPictures()
 	a.Resize(s.Size())
+	a.SetCell(s.cell())
 	a.Start()
-	h := handler{a: a}
+	h := handler{a: a, s: s}
 	for !a.Quit {
 		f := a.Frame()
 		s.draw(f)
@@ -222,6 +234,7 @@ func Run(a *view.App, wake <-chan struct{}) (sig os.Signal, err error) {
 		if a.Edit != nil {
 			e := a.Edit
 			a.Edit = nil
+			s.wipe()
 			if err := s.Suspend(); err != nil {
 				return nil, err
 			}
@@ -232,6 +245,7 @@ func Run(a *view.App, wake <-chan struct{}) (sig os.Signal, err error) {
 			s.Sync()
 			h.down = false
 			a.Resize(s.Size())
+			a.SetCell(s.cell())
 			a.Edited(note, failed)
 		}
 	}
@@ -240,6 +254,7 @@ func Run(a *view.App, wake <-chan struct{}) (sig os.Signal, err error) {
 
 type handler struct {
 	a       *view.App
+	s       *screen
 	down    bool // the button is held
 	pasting bool
 	debug
@@ -250,6 +265,8 @@ func (h *handler) handle(ev tcell.Event) {
 	switch e := ev.(type) {
 	case *tcell.EventResize:
 		h.a.Resize(e.Size())
+		h.a.SetCell(h.s.cell())
+		h.s.pics.wiped = true // tcell clears the screen
 	case *tcell.EventPaste:
 		h.pasting = e.Start()
 	case *tcell.EventKey:

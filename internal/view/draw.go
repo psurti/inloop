@@ -1,0 +1,732 @@
+package view
+
+import (
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"zm/internal/colour"
+	"zm/internal/doc"
+)
+
+var (
+	stPanel = Style{FG: fgText, BG: bgPanel}
+	stMuted = Style{FG: fgMuted, BG: bgPanel}
+)
+
+// Frame draws the whole screen as a grid of cells.
+func (a *App) Frame() *Frame {
+	if w := a.drag; w > 0 {
+		a.drag = 0
+		a.setSideW(w)
+	}
+	base := Style{FG: fgText, BG: bgMain}
+	f := newFrame(max(a.W, 1), max(a.H, 1), base)
+	if a.W < 40 || a.H < 10 {
+		f.text(0, 0, a.W, "Please enlarge the window", base)
+		f.settle()
+		return f
+	}
+	a.drawTop(f)
+	if a.none() {
+		f.text(a.mainX()+1, a.y0()+1, a.W, a.doc.empty, base)
+	} else {
+		a.drawMain(f)
+	}
+	if a.sideOn {
+		a.drawSide(f)
+	}
+	a.drawBottom(f)
+	if a.help {
+		a.drawHelp(f)
+	}
+	f.settle()
+	return f
+}
+
+func fullLabel(full bool) string {
+	if full {
+		return " Full files    "
+	}
+	return " Changed lines "
+}
+
+func (a *App) drawTop(f *Frame) {
+	f.fill(0, 0, a.W, stPanel)
+	lab := fullLabel(a.cfg.full)
+	end := a.W - len(lab) - 2
+	x := f.text(1, 0, end, a.doc.title, stMuted)
+	f.text(x+2, 0, end, a.doc.subject(), stPanel)
+	f.text(a.W-len(lab)-1, 0, a.W, lab, Style{FG: bgMain, BG: fgAccent, Bold: true, Mark: Current})
+	if a.y0() == 2 {
+		st := Style{FG: fgWarn, BG: bgPanel, Bold: true}
+		f.fill(0, 1, a.W, st)
+		op := a.state.Op
+		x := f.text(1, 1, a.W, op.Name+" in progress.", st)
+		f.text(x+1, 1, a.W, "To continue: "+op.Next, stPanel)
+	}
+}
+
+func (a *App) drawBottom(f *Frame) {
+	y := a.H - 1
+	f.fill(0, y, a.W, stPanel)
+	long := "q quit  ? help  b sidebar  f full files  n next change  / search  r refresh"
+	short := "q quit ? help b side f full n next / find r refresh"
+	tiny := "q ? b f n / r"
+	msg, st := "", stPanel
+	switch {
+	case a.searching:
+		f.text(0, y, a.W, a.searchLine(), stPanel)
+		return
+	case a.ask != nil:
+		msg, st.FG = a.ask.text, fgWarn
+	case a.esc:
+		msg = "Esc-  waiting for a second key"
+	case a.msg != "":
+		msg = a.msg
+	case a.opening:
+		msg = "Opening the commit"
+	case a.pick != nil:
+		from, to := a.picked()
+		msg = "Selecting " + plural(to-from+1, "row", "rows") + ". y copies, Ctrl+G stops"
+	}
+	if msg == "" {
+		for _, k := range []string{long, short, tiny} {
+			if len(k)+2 <= a.W {
+				f.text(1, y, a.W, k, stMuted)
+				return
+			}
+		}
+	}
+	k := tiny
+	if utf8.RuneCountInString(msg)+len(short)+4 <= a.W {
+		k = short
+	}
+	f.text(a.W-len(k)-1, y, a.W, k, stMuted)
+	f.text(1, y, a.W-len(k)-2, msg, st)
+}
+
+func (a *App) drawMain(f *Frame) {
+	x0, w, y0 := a.mainX(), a.mainW(), a.y0()
+	fi, i, in := a.locate(a.top)
+	from, to := -1, -1
+	if a.pick != nil {
+		from, to = a.picked()
+	}
+	for y := 0; y < a.body() && a.top+y < a.total(); y++ {
+		L := a.lay[fi]
+		r := &L.rows[i]
+		at := a.top + y
+		c := look{cur: at == a.cur, pick: at >= from && at <= to}
+		if y == 0 && r.kind != kHead && !a.doc.files[fi].message {
+			a.drawHead(f, x0, y0, w-1, fi, c)
+		} else {
+			a.drawRow(f, x0, y0+y, w-1, fi, r, in, c)
+		}
+		in++
+		if in >= int(r.h) {
+			in = 0
+			i++
+			if i >= len(L.rows) {
+				fi, i = fi+1, 0
+			}
+		}
+	}
+	a.drawBar(f)
+}
+
+// look says how a row stands out.
+type look struct{ cur, pick bool }
+
+func (a *App) drawBar(f *Frame) {
+	h, tot := a.body(), max(a.total(), 1)
+	if len(a.barMarks) != h {
+		a.barMarks = make([]bool, h)
+		if a.cfg.full {
+			for i, L := range a.lay {
+				for _, m := range L.marks {
+					a.barMarks[min(h-1, (a.tops[i]+int(m))*h/max(tot, h))] = true
+				}
+			}
+		}
+	}
+	t0, t1 := a.top*h/tot, (a.top+h)*h/tot
+	for y := 0; y < h; y++ {
+		st := Style{FG: fgAccent, BG: bgPanel}
+		if y >= t0 && y <= t1 {
+			st.BG = bgSel
+			if tot > h {
+				st.Mark = Current
+			}
+		}
+		s := " "
+		if a.barMarks[y] {
+			s = "\u2590"
+		}
+		f.put(a.W-1, a.y0()+y, s, 1, false, st)
+	}
+}
+
+const openText = "Open File"
+
+func counts(d *file) (string, string) {
+	switch {
+	case d.Group == doc.Conflicted:
+		return "", d.ConflictText()
+	case d.Binary:
+		return "", "binary"
+	case !d.Counted:
+		return "", ""
+	}
+	return "+" + strconv.Itoa(d.Added), "-" + strconv.Itoa(d.Removed)
+}
+
+// openLabel gives the position of a header's Open File button.
+func (a *App) openLabel(d *file) (x, w int) {
+	if a.mainW() < 80 {
+		return 0, 0
+	}
+	add, del := counts(d)
+	return a.W - 1 - len(add) - len(del) - 4 - len(openText), len(openText)
+}
+
+func (a *App) drawHead(f *Frame, x, y, w, fi int, c look) {
+	d := a.doc.files[fi]
+	st := Style{FG: fgText, BG: bgPanel, Bold: true}
+	if c.cur {
+		st.BG, st.Mark = bgSel, Current
+	}
+	f.fill(x, y, w, st)
+	mut := st
+	mut.FG, mut.Bold = fgMuted, false
+	arrow := "\u25be "
+	if d.collapsed {
+		arrow = "\u25b8 "
+	}
+	add, del := counts(d)
+	end := x + w
+	n := end - len(add) - len(del) - 2
+	g, r := mut, mut
+	g.FG, r.FG = fgAdd, fgDel
+	k := f.text(n, y, end, add, g)
+	f.text(k+1, y, end, del, r)
+	if l, lw := a.openLabel(d); lw > 0 {
+		b := mut
+		b.FG = fgAccent
+		f.text(l, y, end, openText, b)
+		n = l
+	}
+	n--
+	k = f.text(x+1, y, n, arrow, mut)
+	dir, name := "", d.Path
+	if i := strings.LastIndexByte(d.Path, '/'); i >= 0 {
+		dir, name = d.Path[:i+1], d.Path[i+1:]
+	}
+	k = f.text(k, y, n, name, st)
+	extra := dir
+	if d.OldPath != d.Path {
+		extra = strings.TrimSpace(extra + "  from " + d.OldPath)
+	}
+	if d.tooLarge && !d.loaded {
+		if !d.wanted {
+			extra = "  Large file: " + d.Sizes() + ". Enter loads it"
+		} else {
+			extra = "  Large file: loading"
+		}
+	}
+	if s := map[byte]string{'A': "added", 'D': "deleted"}[d.Status]; s != "" {
+		extra += "  " + s
+	}
+	if d.Group != doc.InCommit {
+		extra = strings.ToLower(d.Group.String()) + "  " + strings.TrimSpace(extra)
+	}
+	f.text(k+1, y, n, extra, mut)
+}
+
+func (a *App) drawRow(f *Frame, x, y, w, fi int, r *vrow, in int, c look) {
+	d := a.doc.files[fi]
+	switch r.kind {
+	case kHead:
+		a.drawHead(f, x, y, w, fi, c)
+	case kGap, kInfo:
+		st := Style{FG: fgMuted, BG: bgPanel}
+		s := fmt.Sprintf("   \u22ef  %d unchanged lines", r.b-r.a)
+		if r.kind == kInfo {
+			st.BG, s = bgMain, ""
+			if int(r.unit) < len(d.facts) {
+				s = "   " + d.facts[r.unit]
+				if d.Group == doc.Conflicted || d.problem != "" {
+					st.FG = fgWarn
+				}
+			} else if in == 0 {
+				s = "   Loading"
+			}
+		}
+		if c.cur || c.pick {
+			st.BG, st.Mark = bgSel, Current
+		}
+		f.fill(x, y, w, st)
+		f.text(x, y, x+w, s, st)
+	case kCode:
+		switch {
+		case d.message:
+			a.drawMessage(f, x, y, w, d, r, in, c)
+		case r.one:
+			a.drawSideCode(f, x, y, w, d, r, r.b, 1, in, c)
+		case a.cfg.split:
+			half := (w - 1) / 2
+			a.drawSideCode(f, x, y, half, d, r, r.a, 0, in, c)
+			f.put(x+half, y, "\u2502", 1, false, Style{FG: bgSel, BG: bgMain})
+			a.drawSideCode(f, x+half+1, y, w-half-1, d, r, r.b, 1, in, c)
+		default:
+			a.drawUnified(f, x, y, w, d, r, in, c)
+		}
+	}
+}
+
+func (a *App) drawMessage(f *Frame, x, y, w int, d *file, r *vrow, in int, c look) {
+	st := Style{FG: fgText, BG: bgMain}
+	switch {
+	case int(r.unit) < d.meta:
+		st.FG = fgMuted
+		if r.unit == 0 {
+			st.FG = fgWarn
+		}
+	case int(r.unit) == d.meta+1:
+		st.Bold = true
+	}
+	light(&st, c)
+	f.fill(x, y, w, st)
+	a.drawCode(f, x+2, y, d, r, r.b, 1, in, st)
+}
+
+func light(st *Style, c look) {
+	if c.cur {
+		st.BG, st.Mark = bgCur, Current
+	}
+	if c.pick {
+		st.BG, st.Mark = bgPick, Current
+	}
+}
+
+func (a *App) drawUnified(f *Frame, x, y, w int, d *file, r *vrow, in int, c look) {
+	side, l := 1, r.b
+	if l < 0 {
+		side, l = 0, r.a
+	}
+	st, sign := back(d, r, side, c)
+	f.fill(x, y, w, st)
+	if in == 0 {
+		num := st
+		num.FG = fgMuted
+		if r.a >= 0 {
+			f.text(x, y, x+6, fmt.Sprintf("%5d", d.text.Number(r.unit, 0)), num)
+		}
+		if r.b >= 0 {
+			f.text(x+6, y, x+12, fmt.Sprintf("%5d", d.text.Number(r.unit, 1)), num)
+		}
+		f.text(x+12, y, x+13, sign, num)
+	}
+	a.drawCode(f, x+gutterUni, y, d, r, l, side, in, st)
+}
+
+// back gives the background of a line and its sign.
+func back(d *file, r *vrow, side int, c look) (Style, string) {
+	st, sign := Style{FG: fgText, BG: bgMain}, " "
+	cur := uint32(bgCur)
+	if r.change {
+		switch {
+		case d.text.Sections != nil:
+			switch d.text.Sections[r.unit] {
+			case doc.Ours:
+				st.BG, cur, sign = bgOurs, bgOursCur, "<"
+			case doc.Theirs:
+				st.BG, cur, sign = bgTheirs, bgTheirsCur, ">"
+			case doc.Base:
+				sign = "|"
+			default:
+				st.BG, cur, sign, st.Bold = bgMarker, bgSel, "!", true
+			}
+		case side == 0:
+			st.BG, cur, sign = bgDel, bgDelCur, "-"
+		default:
+			st.BG, cur, sign = bgAdd, bgAddCur, "+"
+		}
+	}
+	if c.cur {
+		st.BG, st.Mark = cur, Current
+	}
+	if c.pick {
+		st.BG, st.Mark = bgPick, Current
+	}
+	return st, sign
+}
+
+func (a *App) drawSideCode(f *Frame, x, y, w int, d *file, r *vrow, l int32, side, in int, c look) {
+	mine := side == a.side || r.one
+	c.pick = c.pick && mine
+	if l < 0 {
+		st := Style{FG: fgMuted, BG: bgBlank}
+		light(&st, c)
+		if !mine {
+			st.Mark = NoMark
+		}
+		f.fill(x, y, w, st)
+		return
+	}
+	st, sign := back(d, r, side, c)
+	if !mine {
+		st.Mark = NoMark
+	}
+	f.fill(x, y, w, st)
+	if in == 0 {
+		n := st
+		n.FG, n.Bold = fgMuted, false
+		if c.cur && mine {
+			n.FG = fgAccent
+		}
+		f.text(x, y, x+6, fmt.Sprintf("%5d", d.text.Number(r.unit, side)), n)
+		f.text(x+6, y, x+7, sign, n)
+	}
+	a.drawCode(f, x+gutter, y, d, r, l, side, in, st)
+}
+
+// differs gives the part of a paired line that is not in its partner.
+func (f *file) differs(u int32, side int) (uint32, uint32) {
+	x := f.text.Units[u]
+	if !x.Change || x.O < 0 || x.N < 0 || x.O == x.N {
+		return 0, 0
+	}
+	v, ok := f.shade[u]
+	if !ok {
+		o, n := f.text.Line(x.O), f.text.Line(x.N)
+		p, e := 0, 0
+		for p < len(o) && p < len(n) && o[p] == n[p] {
+			p++
+		}
+		for p > 0 && (p < len(o) && !utf8.RuneStart(o[p]) || p < len(n) && !utf8.RuneStart(n[p])) {
+			p--
+		}
+		for e < len(o)-p && e < len(n)-p && o[len(o)-1-e] == n[len(n)-1-e] {
+			e++
+		}
+		for e > 0 && (!utf8.RuneStart(o[len(o)-e]) || !utf8.RuneStart(n[len(n)-e])) {
+			e--
+		}
+		p, e = words(o, n, p, e)
+		v = [4]uint32{uint32(p), uint32(len(o) - e), uint32(p), uint32(len(n) - e)}
+		if f.shade == nil || len(f.shade) > 5000 {
+			f.shade = map[int32][4]uint32{}
+		}
+		f.shade[u] = v
+	}
+	return v[side*2], v[side*2+1]
+}
+
+func isWord(c byte) bool {
+	return c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= 0x80
+}
+
+// words widens a difference until it covers whole words.
+func words(o, n string, p, e int) (int, int) {
+	word := func(s string, i int) bool { return i >= 0 && i < len(s) && isWord(s[i]) }
+	if word(o, p) && p < len(o)-e || word(n, p) && p < len(n)-e {
+		for p > 0 && isWord(o[p-1]) {
+			p--
+		}
+	}
+	if word(o, len(o)-e-1) && p < len(o)-e || word(n, len(n)-e-1) && p < len(n)-e {
+		for e > 0 && isWord(o[len(o)-e]) {
+			e--
+		}
+	}
+	return p, e
+}
+
+func (a *App) drawCode(f *Frame, x, y int, d *file, r *vrow, l int32, side, in int, st Style) {
+	t := d.text
+	ln := t.Lines[l]
+	cols := a.cfg.width(r)
+	h := int(height(t, l, cols))
+	if in >= h {
+		return // the other side is taller
+	}
+	s := t.Line(l)
+	from := 0
+	if in > 0 {
+		if ln.Simple {
+			from = in * cols
+		} else {
+			from = int(wrap(t, l, cols)[in])
+		}
+	}
+	var sp []uint32
+	if cs := d.colours[a.engine]; cs != nil {
+		if side == 0 {
+			sp = cs[0].Line(l)
+		}
+		if len(sp) == 0 {
+			sp = cs[1].Line(l)
+		}
+	}
+	k := sort.Search(len(sp), func(i int) bool { return int(sp[i]>>4) > from }) - 1
+	s0, s1 := d.differs(r.unit, side)
+	var ms [][2]int // only the part on this row is searched
+	if a.query != "" && !d.message {
+		b := max(0, from-4*len(a.query))
+		for b < from && !utf8.RuneStart(s[b]) {
+			b++
+		}
+		e := min(len(s), from+cols*4+4*len(a.query))
+		newMatcher(a.query).each(s[b:e], func(i, j int) { ms = append(ms, [2]int{b + i, b + j}) })
+	}
+	hi := uint32(bgAddHi)
+	if side == 0 {
+		hi = bgDelHi
+	}
+	c, m, col := 0, 0, 0
+	if from > 0 && !ln.Simple { // tabs count from the line's start
+		doc.Walk(s[:from], 0, 0, func(_ int, _ string, w int, _ bool) bool { col += w; return true })
+	}
+	doc.Walk(s, from, col, func(off int, p string, w int, odd bool) bool {
+		if c+w > cols && c > 0 {
+			return false
+		}
+		for k+1 < len(sp) && int(sp[k+1]>>4) <= off {
+			k++
+		}
+		st := st
+		if !d.message {
+			st.FG = classFG[colour.Plain]
+			if k >= 0 {
+				st.FG = classFG[sp[k]&15]
+			}
+		}
+		if uint32(off) >= s0 && uint32(off) < s1 && st.BG != bgPick {
+			st.BG, st.Mark = hi, Differs
+		}
+		for m < len(ms) && off >= ms[m][1] {
+			m++
+		}
+		if m < len(ms) && off >= ms[m][0] {
+			st.BG, st.Mark = bgMatch, Match
+			if a.top+y-a.y0() == a.cur {
+				st.BG, st.FG = bgMatchCur, fgText
+			}
+		}
+		f.put(x+c, y, p, w, odd, st)
+		c += w
+		return c < cols
+	})
+	if in == h-1 && t.EndingOnly(r.unit) { // these two lines look the same
+		tag := " LF"
+		if ln.CR {
+			tag = " CRLF"
+		}
+		if ln.NoEOL {
+			tag = " no newline"
+		}
+		st.FG, st.Bold = fgWarn, false
+		f.text(x+min(c, max(0, cols-len(tag))), y, x+cols, tag, st)
+	}
+}
+
+func (a *App) drawSide(f *Frame) {
+	w, y0 := a.sideW(), a.y0()
+	line := Style{FG: bgSel, BG: bgPanel}
+	if a.dragging {
+		line.FG = fgAccent
+	}
+	for y := y0; y < a.H-1; y++ {
+		f.fill(0, y, w, stPanel)
+		f.put(w-1, y, "\u2502", 1, false, line)
+	}
+	tabs := [2]Style{stMuted, stMuted}
+	tabs[a.tab-1] = Style{FG: fgText, BG: bgSel, Bold: true, Mark: Current}
+	f.fill(0, y0, w/2, tabs[0])
+	f.text(0, y0, w/2, "  1 Changes", tabs[0])
+	f.fill(w/2, y0, w-1-w/2, tabs[1])
+	f.text(w/2, y0, w-1, "  2 History", tabs[1])
+	if a.tab == tabHistory {
+		a.drawHistory(f, y0+1, w-1)
+	} else {
+		a.drawChanges(f, y0+1, w-1)
+	}
+}
+
+// entry gives the two styles of a sidebar entry.
+func (a *App) entry(chosen bool) (Style, Style) {
+	s, m := stPanel, stMuted
+	if chosen {
+		s.BG = bgCurPanel
+		if a.sideFocus {
+			s.BG, s.Mark = bgSel, Current
+		}
+		m.BG, m.Mark = s.BG, s.Mark
+	}
+	return s, m
+}
+
+func (a *App) drawChanges(f *Frame, y, w int) {
+	it := a.items()
+	if len(it) == 0 {
+		f.text(1, y, w, a.changes.empty, stMuted)
+		return
+	}
+	if !a.sideFocus && a.doc == a.changes && !a.none() { // follow the reader
+		fi, _, _ := a.locate(a.cur)
+		for i := range it {
+			if it[i].file == fi && a.sel[1] != i {
+				a.sel[1] = i
+				a.reveal()
+			}
+		}
+	}
+	a.from[1] = max(0, min(a.from[1], len(it)-1))
+	for i := 0; i < a.sideRows() && a.from[1]+i < len(it); i++ {
+		k := a.from[1] + i
+		if it[k].file < 0 {
+			f.text(1, y+i, w, it[k].head, Style{FG: fgMuted, BG: bgPanel, Bold: true})
+			continue
+		}
+		d := a.changes.files[it[k].file]
+		s, m := a.entry(k == a.sel[1])
+		f.fill(0, y+i, w, s)
+		add, del := counts(d)
+		c := strings.TrimSpace(add + " " + del)
+		f.text(w-len(c)-1, y+i, w, c, m)
+		end := w - len(c) - 2
+		b := m
+		b.FG = map[byte]uint32{'A': fgAdd, '?': fgAdd, 'D': fgDel, 'U': fgDel}[d.Status]
+		if b.FG == 0 {
+			b.FG = fgWarn
+		}
+		f.text(2, y+i, end, string(rune(d.Status)), b)
+		dir, name := "", d.Path
+		if j := strings.LastIndexByte(d.Path, '/'); j >= 0 {
+			dir, name = d.Path[:j], d.Path[j+1:]
+		}
+		x := f.text(4, y+i, end, name, s)
+		if x+2 < end {
+			f.text(x+1, y+i, end, dir, m)
+		}
+	}
+}
+
+// shortAge is for a narrow sidebar: "3 weeks ago" becomes "3w ago".
+var shortAge = strings.NewReplacer(" seconds", "s", " second", "s", " minutes", "m", " minute", "m", " hours", "h", " hour", "h",
+	" days", "d", " day", "d", " weeks", "w", " week", "w", " months", "mo", " month", "mo", " years", "y", " year", "y")
+
+func (a *App) drawHistory(f *Frame, y, w int) {
+	if len(a.entries) == 0 {
+		s := "No commits"
+		if a.logErr != "" {
+			s = a.logErr
+		} else if a.logging || a.state == nil {
+			s = "Loading"
+		}
+		f.text(1, y, w, s, stMuted)
+		return
+	}
+	open := ""
+	if a.doc.commit != nil {
+		open = a.doc.commit.ID
+	}
+	for i := 0; i < a.sideRows() && a.from[2]+i < len(a.entries); i++ {
+		k, at := a.from[2]+i, y+2*i
+		e := a.entries[k]
+		s, m := a.entry(k == a.sel[2])
+		f.fill(0, at, w, s)
+		f.fill(0, at+1, w, s)
+		if e.ID == open {
+			s.FG, s.Bold = fgAccent, true
+		}
+		f.text(1, at, w, e.Title, s)
+		// A long author name is cut before the age or identifier.
+		rest := e.Age + " \u00b7 " + e.Short
+		if utf8.RuneCountInString(rest) > w-8 {
+			rest = shortAge.Replace(e.Age) + " \u00b7 " + e.Short
+		}
+		x := 1
+		if room := w - utf8.RuneCountInString(rest) - 3; room > 3 {
+			x = f.text(1, at+1, room, e.Author, m)
+			x = f.text(x, at+1, w, " \u00b7 ", m)
+		}
+		f.text(x, at+1, w, rest, m)
+	}
+}
+
+type help struct{ keys, what string }
+
+func (a *App) helpLines() []help {
+	move := []help{
+		{"Ctrl+N Ctrl+P, arrows", "down, up"}, {"Ctrl+V  Esc v, Page keys", "page down, up"},
+		{"Esc <  Esc >, Home End", "start, end"},
+	}
+	both := []help{
+		{"1  2", "Changes, History"}, {"b", "show or hide the sidebar"},
+		{"{  }, or drag its edge", "narrower, wider sidebar"}, {"Tab", "between sidebar and diff"},
+		{"/  Ctrl+S  Ctrl+R", "search; again for next, previous"},
+		{"f", "changed lines or full files"}, {"s", "side by side or unified"},
+		{"t", "colours: tree-sitter or TextMate"}, {"r", "refresh"},
+		{"Esc  Ctrl+G", "close what is open"}, {"?", "this help"}, {"q", "quit"},
+	}
+	if a.sideFocus {
+		own := []help{{"Enter", "open the entry"}, {"o  Esc Enter", "open the file in your editor"}, {"Y", "copy the path or commit identifier"}}
+		if a.tab == tabHistory {
+			own = []help{{"Enter", "open the commit"}, {"Y", "copy the commit identifier"}}
+		}
+		return append(append(move, own...), both...)
+	}
+	return append(append(move, []help{
+		{"n  p", "next, previous change"}, {"]  [", "next, previous file"},
+		{"Enter  c", "collapse or expand a file, all files"}, {"e  E", "more context below, above"},
+		{"Left  Right, Ctrl+B Ctrl+F", "old side, new side"}, {"o  Esc Enter", "open the file in your editor"},
+		{"m, or drag", "start selecting lines"}, {"y  Esc w", "copy the selected lines"},
+		{"Y", "copy the path or commit identifier"},
+	}...), both...)
+}
+
+func (a *App) helpRows() int { return max(1, min(len(a.helpLines()), a.H-5)) }
+
+func (a *App) helpKey(k string) bool {
+	switch k {
+	case "ctrl+n", "down":
+		a.helpTop++
+	case "ctrl+p", "up":
+		a.helpTop--
+	case "ctrl+v", "pgdown":
+		a.helpTop += a.helpRows()
+	case "esc v", "pgup":
+		a.helpTop -= a.helpRows()
+	case "esc", "ctrl+g", "q":
+		return false
+	default:
+		a.help = false
+	}
+	return true
+}
+
+func (a *App) drawHelp(f *Frame) {
+	l, n := a.helpLines(), a.helpRows()
+	a.helpTop = max(0, min(a.helpTop, len(l)-n))
+	w := min(68, a.W-2)
+	x, y := (a.W-w)/2, max(1, (a.H-n-3)/2)
+	st := Style{FG: fgText, BG: bgSel}
+	key := Style{FG: fgAccent, BG: bgSel}
+	for i := 0; i < n+3; i++ {
+		f.fill(x, y+i, w, st)
+	}
+	t := "Keys. Any key closes this"
+	if n < len(l) {
+		t = "Keys. Down shows more, any other key closes this"
+	}
+	f.text(x+2, y, x+w, t, Style{FG: fgText, BG: bgSel, Bold: true})
+	for i := 0; i < n; i++ {
+		h := l[a.helpTop+i]
+		f.text(x+2, y+2+i, x+29, h.keys, key)
+		f.text(x+30, y+2+i, x+w-1, h.what, st)
+	}
+}

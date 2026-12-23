@@ -1,0 +1,267 @@
+package view
+
+import (
+	"runtime"
+	"sort"
+	"sync"
+
+	"zm/internal/colour"
+	"zm/internal/doc"
+)
+
+// file is a changed file with everything the view keeps about it.
+type file struct {
+	*doc.File
+	text     *doc.Text
+	facts    []string // rows shown under the header
+	problem  string   // why there is no text to show
+	message  bool     // this is the commit's own text, not a file
+	meta     int      // rows of a message that describe the commit
+	tooLarge bool     // waits until the user asks for it
+
+	loaded, queued, collapsed bool
+	wanted                    bool // the user asked for a large file
+	opened                    bool // expanded by a search that may be cancelled
+	expand                    map[int32][2]int32
+	shade                     map[int32][4]uint32
+	colours                   [2]*[2]colour.Spans // one for each engine
+	colouring                 [2]bool
+}
+
+func (f *file) hasText() bool { return f.loaded && f.text != nil && f.problem == "" }
+
+const (
+	kHead = iota // file header
+	kInfo        // a fact about the file, or a notice
+	kGap         // hidden unchanged lines
+	kCode
+)
+
+// vrow is one line, or one pair of lines, and h screen rows high.
+type vrow struct {
+	unit, a, b int32 // a: old line, b: new line
+	h          int32
+	kind       uint8
+	change     bool
+	one        bool // one column in every layout
+}
+
+type fileLayout struct {
+	rows  []vrow
+	ys    []int32 // start of every 64th row, for quick lookup
+	h     int
+	marks []int32 // screen rows that hold changes
+}
+
+type config struct {
+	split, full bool
+	cols        int // columns of code on each side
+	one         int // columns of text that is compared with nothing
+}
+
+func (c config) width(r *vrow) int {
+	if r.one {
+		return c.one
+	}
+	return c.cols
+}
+
+type wrapKey struct {
+	t    *doc.Text
+	l    int32
+	cols int
+}
+
+// wraps remembers where long lines break, for lines that are not simple.
+var wraps sync.Map // wrapKey -> []uint32
+
+func wrap(t *doc.Text, l int32, cols int) []uint32 {
+	k := wrapKey{t, l, cols}
+	if v, ok := wraps.Load(k); ok {
+		return v.([]uint32)
+	}
+	out := []uint32{0}
+	c := 0
+	doc.Walk(t.Line(l), 0, 0, func(off int, _ string, w int, _ bool) bool {
+		if c+w > cols && c > 0 {
+			out = append(out, uint32(off))
+			c = 0
+		}
+		c += w
+		return true
+	})
+	wraps.Store(k, out)
+	return out
+}
+
+func height(t *doc.Text, l int32, cols int) int32 {
+	if l < 0 {
+		return 0
+	}
+	x := &t.Lines[l]
+	if int(x.W) <= cols {
+		return 1
+	}
+	if x.Simple {
+		return int32((int(x.W) + cols - 1) / cols)
+	}
+	return int32(len(wrap(t, l, cols)))
+}
+
+// subrow gives the wrapped row that holds a byte of a line.
+func subrow(t *doc.Text, l int32, off, cols int) int {
+	x := t.Lines[l]
+	if int(x.W) <= cols {
+		return 0
+	}
+	if x.Simple {
+		return off / cols
+	}
+	w := wrap(t, l, cols)
+	return sort.Search(len(w), func(i int) bool { return int(w[i]) > off }) - 1
+}
+
+const around = 3 // unchanged lines shown next to a change
+
+func (f *file) layout(c config) *fileLayout {
+	L := &fileLayout{}
+	if c.full && f.hasText() {
+		L.rows = make([]vrow, 0, len(f.text.Units)+8)
+	}
+	add := func(r vrow) {
+		if len(L.rows)%64 == 0 {
+			L.ys = append(L.ys, int32(L.h))
+		}
+		if r.change {
+			L.marks = append(L.marks, int32(L.h))
+		}
+		L.rows = append(L.rows, r)
+		L.h += int(r.h)
+	}
+	t := f.text
+	if f.message {
+		for i := range t.Units {
+			l := int32(i)
+			add(vrow{unit: l, a: l, b: l, h: height(t, l, c.one), kind: kCode, one: true})
+		}
+		return L
+	}
+	add(vrow{unit: -1, a: -1, b: -1, h: 1, kind: kHead})
+	if f.collapsed {
+		return L
+	}
+	for i := range f.facts {
+		add(vrow{unit: int32(i), a: -1, b: -1, h: 1, kind: kInfo})
+	}
+	if !f.hasText() {
+		if f.problem != "" || f.Binary && len(f.facts) > 0 {
+			return L
+		}
+		h := max(1, f.Added+f.Removed)
+		if c.split {
+			h = max(1, f.Added, f.Removed)
+		}
+		add(vrow{unit: int32(len(f.facts)), a: -1, b: -1, h: int32(h), kind: kInfo})
+		return L
+	}
+	if len(t.Starts) == 0 && !(t.One && len(t.Units) > 0) {
+		return L
+	}
+	code := func(from, to int32) {
+		if from >= to {
+			return
+		}
+		change := t.Units[from].Change
+		if t.One {
+			for i := from; i < to; i++ {
+				l := t.Units[i].N
+				add(vrow{unit: i, a: l, b: l, h: height(t, l, c.one), kind: kCode, change: change, one: true})
+			}
+			return
+		}
+		if !change || c.split {
+			for i := from; i < to; i++ {
+				u := t.Units[i]
+				h := height(t, u.O, c.cols)
+				if u.N != u.O {
+					h = max(h, height(t, u.N, c.cols))
+				}
+				add(vrow{unit: i, a: u.O, b: u.N, h: h, kind: kCode, change: change})
+			}
+			return
+		}
+		for i := from; i < to; i++ {
+			if u := t.Units[i]; u.O >= 0 {
+				add(vrow{unit: i, a: u.O, b: -1, h: height(t, u.O, c.cols), kind: kCode, change: true})
+			}
+		}
+		for i := from; i < to; i++ {
+			if u := t.Units[i]; u.N >= 0 {
+				add(vrow{unit: i, a: -1, b: u.N, h: height(t, u.N, c.cols), kind: kCode, change: true})
+			}
+		}
+	}
+	end := int32(len(t.Units))
+	if len(t.Starts) == 0 { // a conflicted file without markers
+		code(0, end)
+		return L
+	}
+	gap := func(from, to int32) { // unchanged units between two changes
+		x := f.expand[from]
+		lo, hi := from+around+x[0], to-around-x[1]
+		if from == 0 {
+			lo = x[0]
+		}
+		if to == end {
+			hi = end - x[1]
+		}
+		if c.full || lo+1 >= hi { // hiding one line would save nothing
+			code(from, to)
+			return
+		}
+		code(from, lo)
+		add(vrow{unit: from, a: lo, b: hi, h: 1, kind: kGap})
+		code(hi, to)
+	}
+	at := int32(0)
+	for i := range t.Starts {
+		gap(at, t.Starts[i])
+		code(t.Starts[i], t.Ends[i])
+		at = t.Ends[i]
+	}
+	gap(at, end)
+	return L
+}
+
+// at finds the row that covers screen row y of the file.
+func (L *fileLayout) at(y int) (i, start int) {
+	b := sort.Search(len(L.ys), func(i int) bool { return int(L.ys[i]) > y }) - 1
+	i, start = b*64, int(L.ys[b])
+	for i+1 < len(L.rows) && start+int(L.rows[i].h) <= y {
+		start += int(L.rows[i].h)
+		i++
+	}
+	return
+}
+
+func (L *fileLayout) y(i int) int {
+	y := int(L.ys[i/64])
+	for k := i / 64 * 64; k < i; k++ {
+		y += int(L.rows[k].h)
+	}
+	return y
+}
+
+// parallel runs fn for each index on every processor.
+func parallel(n int, fn func(int)) {
+	w := min(runtime.GOMAXPROCS(0), n)
+	var wg sync.WaitGroup
+	for k := 0; k < w; k++ {
+		wg.Go(func() {
+			for i := k; i < n; i += w {
+				fn(i)
+			}
+		})
+	}
+	wg.Wait()
+}

@@ -1,0 +1,275 @@
+// Package term connects the view to the terminal: drawing, keys, the mouse,
+// the clipboard and the user's editor.
+package term
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"os/signal"
+	"strings"
+	"syscall"
+
+	"github.com/gdamore/tcell/v3"
+
+	"zm/internal/view"
+)
+
+type colours uint8
+
+const (
+	full colours = iota
+	by256
+	none
+)
+
+func detect() colours {
+	switch {
+	case os.Getenv("NO_COLOR") != "":
+		return none
+	case strings.Contains(os.Getenv("COLORTERM"), "truecolor"), strings.Contains(os.Getenv("COLORTERM"), "24bit"):
+		return full
+	}
+	return by256
+}
+
+// tty adds exactly placed characters to the end of each frame.
+type tty struct {
+	tcell.Tty
+	over []byte
+}
+
+func (t *tty) Write(b []byte) (int, error) {
+	n := len(b)
+	if len(t.over) > 0 {
+		b = append(append([]byte(nil), b...), t.over...)
+		t.over = nil
+	}
+	if _, err := t.Tty.Write(b); err != nil {
+		return 0, err
+	}
+	return n, nil
+}
+
+type screen struct {
+	tcell.Screen
+	tty    *tty
+	mode   colours
+	styles map[view.Style]tcell.Style
+	last   []view.Overlay
+}
+
+func (s *screen) style(v view.Style) tcell.Style {
+	if t, ok := s.styles[v]; ok {
+		return t
+	}
+	t := tcell.StyleDefault.Bold(v.Bold)
+	switch s.mode {
+	case full:
+		t = t.Foreground(tcell.NewHexColor(int32(v.FG))).Background(tcell.NewHexColor(int32(v.BG)))
+	case by256:
+		t = t.Foreground(tcell.PaletteColor(int(view.To256(v.FG)))).Background(tcell.PaletteColor(int(view.To256(v.BG))))
+	case none:
+		t = t.Reverse(v.Mark == view.Current || v.Mark == view.Match).Underline(v.Mark == view.Differs || v.Mark == view.Match)
+	}
+	s.styles[v] = t
+	return t
+}
+
+// sgr is the same style as style gives, as a terminal command.
+func (s *screen) sgr(v view.Style) string {
+	p := "0"
+	if v.Bold {
+		p += ";1"
+	}
+	switch s.mode {
+	case full:
+		p += fmt.Sprintf(";38;2;%d;%d;%d;48;2;%d;%d;%d", v.FG>>16, v.FG>>8&255, v.FG&255, v.BG>>16, v.BG>>8&255, v.BG&255)
+	case by256:
+		p += fmt.Sprintf(";38;5;%d;48;5;%d", view.To256(v.FG), view.To256(v.BG))
+	case none:
+		if v.Mark == view.Current || v.Mark == view.Match {
+			p += ";7"
+		}
+		if v.Mark == view.Differs || v.Mark == view.Match {
+			p += ";4"
+		}
+	}
+	return "\x1b[" + p + "m"
+}
+
+// overlay writes characters whose width the terminal and tcell see
+// differently. tcell holds ordinary characters in those cells. The real ones
+// go over them at exact columns, and the cursor returns to where it was.
+func (s *screen) overlay(f *view.Frame) []byte {
+	if len(f.Over) == 0 {
+		return nil
+	}
+	var b strings.Builder
+	b.WriteString("\x1b7")
+	for _, o := range f.Over {
+		at := fmt.Sprintf("\x1b[%d;%dH", o.Y+1, o.X+1)
+		b.WriteString(at + s.sgr(o.St) + strings.Repeat(" ", o.W) + at + o.S)
+	}
+	b.WriteString("\x1b8")
+	return []byte(b.String())
+}
+
+func (s *screen) draw(f *view.Frame) {
+	for i, c := range f.C {
+		if c.S != "" {
+			s.Put(i%f.W, i/f.W, c.S, s.style(c.St))
+		}
+	}
+	s.tty.over = s.overlay(f)
+	s.Show()
+	if len(s.tty.over) > 0 { // tcell had nothing to write
+		o := s.tty.over
+		s.tty.over = nil
+		s.tty.Tty.Write(o)
+	}
+}
+
+var names = map[tcell.Key]string{
+	tcell.KeyDown: "down", tcell.KeyUp: "up", tcell.KeyLeft: "left", tcell.KeyRight: "right",
+	tcell.KeyPgDn: "pgdown", tcell.KeyPgUp: "pgup", tcell.KeyHome: "home", tcell.KeyEnd: "end",
+	tcell.KeyEnter: "enter", tcell.KeyTab: "tab", tcell.KeyEscape: "esc", tcell.KeyBackspace: "backspace",
+}
+
+func name(e *tcell.EventKey) string {
+	k := e.Str()
+	if n, ok := names[e.Key()]; ok {
+		k = n
+	} else if e.Key() >= tcell.KeyCtrlA && e.Key() <= tcell.KeyCtrlZ {
+		k = "ctrl+" + string(rune('a'+e.Key()-tcell.KeyCtrlA))
+	} else if k == " " {
+		k = "space"
+	}
+	if e.Modifiers()&tcell.ModAlt != 0 {
+		k = "alt+" + k
+	}
+	return k
+}
+
+// Copy puts text on the macOS clipboard.
+func Copy(s string) error {
+	c := exec.Command("pbcopy")
+	c.Env = append(os.Environ(), "LC_CTYPE=UTF-8") // otherwise not all text survives
+	c.Stdin = strings.NewReader(s)
+	return c.Run()
+}
+
+// Run shows the view until the user quits. It returns the signal that stopped
+// it, if there was one. The terminal is restored in every case.
+func Run(a *view.App, wake <-chan struct{}) (sig os.Signal, err error) {
+	dev, err := tcell.NewDevTty()
+	if err != nil {
+		return nil, errors.New("zm needs a terminal: " + err.Error())
+	}
+	s := &screen{tty: &tty{Tty: dev}, mode: detect(), styles: map[view.Style]tcell.Style{}}
+	if s.Screen, err = tcell.NewTerminfoScreenFromTty(s.tty); err != nil {
+		return nil, err
+	}
+	if err = s.Init(); err != nil {
+		return nil, err
+	}
+	defer func() {
+		s.Fini()
+		if r := recover(); r != nil {
+			err = fmt.Errorf("internal error: %v", r)
+			if os.Getenv("ZM_TRACE") != "" {
+				panic(r)
+			}
+		}
+	}()
+	s.EnableMouse(tcell.MouseButtonEvents | tcell.MouseDragEvents)
+	s.EnablePaste()
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	defer signal.Stop(stop)
+	a.Resize(s.Size())
+	a.Start()
+	h := handler{a: a}
+	for !a.Quit {
+		f := a.Frame()
+		s.draw(f)
+		h.drawn(f)
+		select {
+		case ev := <-s.EventQ():
+			h.handle(ev)
+		case <-wake:
+			a.Run()
+		case sig = <-stop:
+			return sig, nil
+		}
+		for more := true; more && !a.Quit && a.Edit == nil; { // draw once for everything that waits
+			select {
+			case ev := <-s.EventQ():
+				h.handle(ev)
+			case <-wake:
+				a.Run()
+			default:
+				more = false
+			}
+		}
+		if a.Edit != nil {
+			e := a.Edit
+			a.Edit = nil
+			if err := s.Suspend(); err != nil {
+				return nil, err
+			}
+			note, failed := edit(e)
+			if err := s.Resume(); err != nil {
+				return nil, err
+			}
+			s.Sync()
+			h.down = false
+			a.Resize(s.Size())
+			a.Edited(note, failed)
+		}
+	}
+	return nil, nil
+}
+
+type handler struct {
+	a       *view.App
+	down    bool // the button is held
+	pasting bool
+	debug
+}
+
+func (h *handler) handle(ev tcell.Event) {
+	h.event(ev)
+	switch e := ev.(type) {
+	case *tcell.EventResize:
+		h.a.Resize(e.Size())
+	case *tcell.EventPaste:
+		h.pasting = e.Start()
+	case *tcell.EventKey:
+		if h.pasting && !h.a.Typing() {
+			return // pasted text must not act as commands
+		}
+		k := name(e)
+		if h.pasting && (k == "enter" || k == "tab") {
+			k = "space"
+		}
+		h.a.Key(k)
+	case *tcell.EventMouse:
+		x, y := e.Position()
+		b := e.Buttons()
+		switch {
+		case b&tcell.WheelUp != 0:
+			h.a.Mouse(x, y, "up")
+		case b&tcell.WheelDown != 0:
+			h.a.Mouse(x, y, "down")
+		case b&tcell.Button1 != 0 && !h.down:
+			h.a.Mouse(x, y, "left")
+		case b&tcell.Button1 != 0:
+			h.a.Mouse(x, y, "drag")
+		case h.down:
+			h.a.Mouse(x, y, "release")
+		}
+		h.down = b&tcell.Button1 != 0
+	}
+}

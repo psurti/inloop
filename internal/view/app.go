@@ -1,0 +1,850 @@
+// Package view decides what is on the screen and what each key does. It
+// returns finished frames and knows nothing about the terminal library.
+package view
+
+import (
+	"runtime"
+	"slices"
+	"sort"
+	"sync"
+
+	"zm/internal/colour"
+	"zm/internal/doc"
+	"zm/internal/git"
+)
+
+// document is what the main area shows: one commit, or all uncommitted files.
+type document struct {
+	title  string
+	commit *git.Commit // nil for uncommitted files
+	files  []*file
+	empty  string // shown when there are no files
+}
+
+// place is a line that survives any change of layout.
+type place struct {
+	file int
+	kind uint8
+	unit int32
+	side int // 0 old, 1 new
+	off  int // columns into a wrapped line
+}
+
+const (
+	tabChanges = 1
+	tabHistory = 2
+)
+
+// Edit asks for the user's editor. Line is 0 if it is not known.
+type Edit struct {
+	Command, Path string
+	Line          int
+}
+
+type prompt struct {
+	text string
+	yes  func()
+}
+
+// Hooks are the things that the view cannot do itself.
+type Hooks struct {
+	Wake       func()             // ask for another round of the loop
+	Copy       func(string) error // put text on the clipboard
+	SaveEngine func(colour.Engine)
+}
+
+type App struct {
+	Quit bool
+	Edit *Edit // taken by the loop, which owns the terminal
+
+	W, H  int
+	repo  *git.Repo
+	hooks Hooks
+
+	mu    sync.Mutex
+	jobs  []func()
+	woken bool
+
+	doc     *document
+	changes *document // the newest list of uncommitted files
+	state   *git.State
+	gen     int // goes up when another document opens
+	asked   int // goes up when another document is asked for
+	started bool
+	opening bool // a commit is being read
+	cfg     config
+	unified bool
+	lay     []*fileLayout
+	tops    []int // first screen row of each file, and one more for the end
+	cur     int   // current line, as a screen row of the whole scroll
+	top     int   // first visible screen row
+	side    int
+	pick    *place // where a selection started
+
+	loading, painting int
+	paint             chan func(*colour.Colourer)
+	engine            colour.Engine
+
+	sidebar
+	history
+
+	esc        bool
+	escN       int
+	help       bool
+	helpTop    int
+	ask        *prompt
+	msg        string
+	refreshing bool
+	again      bool // refresh once more when this one ends
+	noted      bool // the message matters more than "Refreshed"
+
+	search
+	barMarks []bool
+	stale    bool // a background task changed what the layout depends on
+}
+
+func New(repo *git.Repo, engine colour.Engine, h Hooks) *App {
+	a := &App{repo: repo, engine: engine, hooks: h, side: 1, doc: &document{empty: "Loading"}, tops: []int{0}}
+	a.sidebar = sidebar{tab: tabChanges, want: 38}
+	a.changes = &document{empty: "Loading"}
+	a.paint = make(chan func(*colour.Colourer), 256)
+	for i := 0; i < max(1, runtime.GOMAXPROCS(0)-2); i++ {
+		go func() {
+			c := &colour.Colourer{}
+			for f := range a.paint {
+				f(c)
+			}
+		}()
+	}
+	return a
+}
+
+// Start reads the repository and opens the first screen it calls for.
+func (a *App) Start() {
+	a.background(func() {
+		s, err := a.repo.Changes()
+		a.post(func() {
+			if err != nil {
+				a.started = true
+				a.doc.empty = err.Error()
+				a.changes.empty = "Could not be read"
+				return
+			}
+			a.state, a.stale = s, true
+			a.changes = changesDoc(s)
+			a.loadHistory() // so that it is there when the user presses 2
+			if a.started {  // the user has already opened something
+				return
+			}
+			a.started = true
+			switch {
+			case len(s.Files) > 0: // conflicted files come first
+				a.open(a.changes)
+			case s.Head == "":
+				a.open(&document{empty: "There is nothing to show: no commits and no changes"})
+			default:
+				a.tab = tabHistory
+				a.openCommit(s.Head)
+			}
+		})
+	})
+}
+
+func changesDoc(s *git.State) *document {
+	d := &document{title: "Uncommitted changes", empty: "No uncommitted changes"}
+	if s.Branch != "" {
+		d.title += " on " + s.Branch
+	}
+	for _, f := range s.Files {
+		d.files = append(d.files, newFile(f))
+	}
+	return d
+}
+
+func newFile(f *doc.File) *file {
+	n := &file{File: f, facts: f.Facts()}
+	n.tooLarge = f.TooLarge() && !f.Binary
+	n.collapsed = n.tooLarge
+	n.loaded = f.Binary
+	return n
+}
+
+func commitDoc(c *git.Commit) *document {
+	d := &document{title: c.Short, commit: c}
+	head := "commit " + c.ID + "\nAuthor: " + c.Author + " <" + c.Email + ">\nDate:   " + c.Date + " (" + c.Age + ")\n"
+	switch {
+	case len(c.Parents) > 1:
+		head += "Merge:  compared with its first parent, " + c.ParentShort + "\n"
+	case c.ParentMissing:
+		head += "Its parent is not available, because this is a shallow clone. Its changes cannot be shown.\n"
+	case len(c.Files) == 0:
+		head += "This commit changes no files.\n"
+	}
+	m := &file{File: &doc.File{}, message: true, loaded: true}
+	for _, b := range head {
+		if b == '\n' {
+			m.meta++
+		}
+	}
+	m.text = doc.Plain(head + "\n" + c.Message + "\n\n")
+	d.files = []*file{m}
+	for _, f := range c.Files {
+		d.files = append(d.files, newFile(f))
+	}
+	return d
+}
+
+func (d *document) subject() string {
+	if d.commit == nil {
+		return ""
+	}
+	for i, r := range d.commit.Message {
+		if r == '\n' {
+			return d.commit.Message[:i]
+		}
+	}
+	return d.commit.Message
+}
+
+// forget drops loaded text, so that only the open document uses memory.
+func (d *document) forget() {
+	for i, f := range d.files {
+		n := newFile(f.File)
+		n.collapsed = f.collapsed || n.collapsed
+		d.files[i] = n
+	}
+}
+
+// post runs fn on the one loop that owns all state.
+func (a *App) post(fn func()) {
+	a.mu.Lock()
+	a.jobs = append(a.jobs, fn)
+	w := a.woken
+	a.woken = true
+	a.mu.Unlock()
+	if !w && a.hooks.Wake != nil {
+		a.hooks.Wake()
+	}
+}
+
+// Run does the work that background tasks have handed in.
+func (a *App) Run() {
+	a.mu.Lock()
+	j := a.jobs
+	a.jobs, a.woken = nil, false
+	a.mu.Unlock()
+	if len(j) == 0 {
+		return
+	}
+	for _, f := range j {
+		d, p, row := a.doc, a.mark(), a.cur-a.top
+		a.stale = false
+		f()
+		if a.stale && a.doc == d { // opening another document sets its own place
+			a.relayout(p, row)
+		}
+	}
+	a.schedule()
+}
+
+// background runs fn in a goroutine and brings a crash back to the loop, so
+// that the terminal can be restored first.
+func (a *App) background(fn func()) {
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				a.post(func() { panic(r) })
+			}
+		}()
+		fn()
+	}()
+}
+
+// open shows a document from its start.
+func (a *App) open(d *document) {
+	if a.doc != d && a.doc != nil {
+		a.doc.forget()
+	}
+	a.gen++
+	a.doc = d
+	a.loading, a.painting = 0, 0
+	a.side, a.pick = 1, nil
+	a.closeSearch()
+	wraps.Clear()
+	a.lay = nil
+	a.relayout(place{}, 0)
+	a.cur, a.top = 0, 0
+}
+
+func (a *App) Resize(w, h int) {
+	if w == a.W && h == a.H {
+		return
+	}
+	p, row := a.mark(), a.cur-a.top
+	was := a.W
+	a.W, a.H = w, h
+	switch {
+	case w >= wide:
+		a.sideOn = !a.sideHid
+	case was == 0 || was >= wide:
+		a.sideOn, a.sideFocus = false, false
+	}
+	a.relayout(p, min(row, a.body()-1))
+	a.schedule()
+}
+
+// y0 is the first screen row of the main area. A row above it says that a
+// merge or similar is in progress.
+func (a *App) y0() int {
+	if a.state != nil && a.state.Op != nil {
+		return 2
+	}
+	return 1
+}
+func (a *App) body() int  { return max(1, a.H-1-a.y0()) }
+func (a *App) mainW() int { return a.W - a.mainX() }
+func (a *App) mainX() int {
+	if a.sideOn && a.W >= wide {
+		return a.sideW()
+	}
+	return 0
+}
+
+// Columns before the code: in side by side, and in the other layouts.
+const (
+	gutter    = 8
+	gutterUni = 14
+)
+
+func (a *App) config() config {
+	c := config{full: a.cfg.full, split: !a.unified && a.W >= 100}
+	w := a.mainW() - 1 // the scrollbar
+	if c.split {
+		c.cols = (w-1)/2 - gutter
+	} else {
+		c.cols = w - gutterUni
+	}
+	c.cols, c.one = max(c.cols, 8), max(w-gutter, 8)
+	return c
+}
+
+func (a *App) total() int { return a.tops[len(a.tops)-1] }
+
+// none is true while there is nothing to move through.
+func (a *App) none() bool { return len(a.lay) == 0 }
+
+// row gives the file and row at the current line.
+func (a *App) row(y int) (*file, *vrow, int) {
+	fi, i, _ := a.locate(y)
+	return a.doc.files[fi], &a.lay[fi].rows[i], fi
+}
+
+// mark notes which line the current row shows.
+func (a *App) mark() place {
+	if a.none() {
+		return place{}
+	}
+	return a.placeAt(a.cur)
+}
+
+func (a *App) placeAt(y int) place {
+	fi, i, in := a.locate(y)
+	r := &a.lay[fi].rows[i]
+	p := place{file: fi, kind: r.kind, unit: r.unit, side: a.side, off: in * a.cfg.width(r)}
+	if r.kind == kCode {
+		if r.a < 0 {
+			p.side = 1
+		} else if r.b < 0 {
+			p.side = 0
+		}
+	}
+	return p
+}
+
+// locate turns a screen row into a file, a row index and a row within it.
+func (a *App) locate(y int) (fi, i, in int) {
+	y = max(0, min(y, a.total()-1))
+	fi = sort.Search(len(a.lay), func(k int) bool { return a.tops[k+1] > y })
+	i, s := a.lay[fi].at(y - a.tops[fi])
+	return fi, i, y - a.tops[fi] - s
+}
+
+// find gives the screen row of a place, or of the nearest visible line.
+func (a *App) find(p place) int {
+	if p.file >= len(a.lay) {
+		return max(0, a.total()-1)
+	}
+	L := a.lay[p.file]
+	best, dist := 0, int32(1<<30)
+	switch p.kind {
+	case kCode, kGap:
+		for i := range L.rows {
+			r := &L.rows[i]
+			if r.kind == kHead || r.kind == kInfo {
+				continue
+			}
+			d := r.unit - p.unit
+			if d < 0 {
+				d = -d
+			}
+			d *= 4
+			if r.kind != p.kind {
+				d += 2
+			}
+			if r.kind == kCode && (p.side == 0 && r.a < 0 || p.side == 1 && r.b < 0) {
+				d++
+			}
+			if d < dist {
+				best, dist = i, d
+			}
+		}
+	case kInfo:
+		for i := range L.rows {
+			if L.rows[i].kind == kInfo && L.rows[i].unit == p.unit {
+				best = i
+			}
+		}
+	}
+	in := 0
+	if dist < 2 {
+		in = min(p.off/a.cfg.width(&L.rows[best]), int(L.rows[best].h)-1)
+	}
+	return a.tops[p.file] + L.y(best) + in
+}
+
+func (a *App) limit() int { return max(0, a.total()-a.body()) }
+
+// relayout recalculates what has changed, and puts the current line back on
+// its screen row.
+func (a *App) relayout(p place, row int) {
+	if a.W == 0 {
+		return
+	}
+	fs := a.doc.files
+	if c := a.config(); c != a.cfg || len(a.lay) != len(fs) {
+		if c.cols != a.cfg.cols || c.one != a.cfg.one {
+			wraps.Clear()
+		}
+		a.cfg = c
+		a.lay = make([]*fileLayout, len(fs))
+	}
+	parallel(len(fs), func(i int) {
+		if a.lay[i] == nil {
+			a.lay[i] = fs[i].layout(a.cfg)
+		}
+	})
+	a.tops = make([]int, len(fs)+1)
+	for i, l := range a.lay {
+		a.tops[i+1] = a.tops[i] + l.h
+	}
+	a.barMarks = nil
+	if len(fs) == 0 {
+		a.cur, a.top = 0, 0
+		return
+	}
+	a.cur = a.find(p)
+	a.top = min(max(0, a.cur-row), a.limit())
+	if a.cur >= a.top+a.body() {
+		a.top = a.cur - a.body() + 1
+	}
+}
+
+// change alters the view while the current line keeps its row. It
+// recalculates the files it is given.
+func (a *App) change(files []int, fn func()) {
+	p, row := a.mark(), a.cur-a.top
+	fn()
+	for _, i := range files {
+		a.lay[i] = nil
+	}
+	a.relayout(p, row)
+	a.schedule()
+}
+
+func (a *App) moveTo(y int) {
+	if a.none() {
+		return
+	}
+	a.cur = max(0, min(y, a.total()-1))
+	if a.cur < a.top {
+		a.top = a.cur
+	}
+	if a.cur >= a.top+a.body() {
+		a.top = a.cur - a.body() + 1
+	}
+	a.schedule()
+}
+
+func (a *App) scroll(n int) {
+	if a.none() {
+		return
+	}
+	a.top = min(max(0, a.top+n), a.limit())
+	a.cur = min(max(a.cur, a.top), a.top+a.body()-1, a.total()-1)
+	a.schedule()
+}
+
+// rowTo makes a file's header the current line, at the top of the screen.
+func (a *App) rowTo(fi int) {
+	if fi < 0 || fi >= len(a.lay) {
+		return
+	}
+	a.cur = a.tops[fi]
+	a.top = min(a.cur, a.limit())
+	a.schedule()
+}
+
+const batch = 16
+
+// visible gives the first and last file on the screen.
+func (a *App) visible() (int, int) {
+	f0, _, _ := a.locate(a.top)
+	f1, _, _ := a.locate(a.top + a.body() - 1)
+	return f0, f1
+}
+
+func (f *file) waiting() bool { return !f.loaded && !f.queued && (!f.tooLarge || f.wanted) }
+
+// schedule keeps a few tasks busy with loading and colouring. Files on the
+// screen come first, and then the ones that follow.
+func (a *App) schedule() {
+	if a.none() {
+		return
+	}
+	fs := a.doc.files
+	f0, f1 := a.visible()
+	order := func(fn func(i int) bool) {
+		for k := range fs {
+			if !fn((f0 + k) % len(fs)) {
+				return
+			}
+		}
+	}
+	gen := a.gen
+	for a.loading < 3 {
+		var ids []int
+		order(func(i int) bool {
+			if f := fs[i]; f.waiting() && (len(ids) == 0 || f.Group == fs[ids[0]].Group) {
+				f.queued = true
+				ids = append(ids, i)
+			}
+			return len(ids) < batch
+		})
+		if len(ids) == 0 {
+			break
+		}
+		sort.Ints(ids) // git answers in the list's order
+		a.loading++
+		d := a.doc
+		load := a.loader(d, ids)
+		a.background(func() {
+			got := load()
+			a.post(func() {
+				if gen != a.gen {
+					return
+				}
+				a.loading--
+				a.stale = true
+				for k, i := range ids {
+					d.files[i].take(got[k])
+					if i < len(a.lay) {
+						a.lay[i] = nil
+					}
+				}
+				a.count()
+			})
+		})
+	}
+	e := a.engine
+	order(func(i int) bool {
+		f := fs[i]
+		if !f.hasText() || f.message || f.colours[e] != nil || f.colouring[e] {
+			return true
+		}
+		if a.painting >= runtime.GOMAXPROCS(0) && (i < f0 || i > f1) || a.painting >= cap(a.paint) {
+			return false
+		}
+		f.colouring[e] = true
+		a.painting++
+		t, path := f.text, f.Path
+		a.paint <- func(c *colour.Colourer) {
+			r := c.Colour(e, path, t)
+			a.post(func() {
+				f.colouring[e] = false
+				if f.text == t {
+					f.colours[e] = &r
+				}
+				if gen == a.gen {
+					a.painting--
+				}
+			})
+		}
+		return true
+	})
+}
+
+// loader prepares a task that loads some files. It notes what it needs now,
+// because the loop may change the document while the task runs.
+func (a *App) loader(d *document, ids []int) func() []git.Loaded {
+	fs := make([]*doc.File, len(ids))
+	for k, i := range ids {
+		fs[k] = d.files[i].File
+	}
+	base, id := "", ""
+	if d.commit != nil {
+		base, id = d.commit.Base, d.commit.ID
+	}
+	return func() []git.Loaded { return a.repo.Load(base, id, fs) }
+}
+
+// take stores what was loaded.
+func (f *file) take(g git.Loaded) {
+	f.loaded, f.queued = true, false
+	f.colours, f.shade = [2]*[2]colour.Spans{}, nil
+	f.facts = f.Facts()
+	if g.Err != nil {
+		f.problem = "Could not load: " + g.Err.Error()
+		f.facts = append(f.facts, f.problem)
+		return
+	}
+	if g.Binary {
+		n := *f.File // the list may still be in use elsewhere
+		n.Binary = true
+		f.File = &n
+		f.facts = f.Facts()
+		return
+	}
+	f.text = g.Text
+	f.facts = append(slices.Clone(f.facts), g.Text.Notes...)
+	if len(g.Text.Units) == 0 && len(f.facts) == 0 {
+		f.facts = []string{"The file is empty"}
+	}
+	if f.Group == doc.Untracked && !f.Counted {
+		n := *f.File
+		n.Added, n.Counted = len(g.Text.Lines), true
+		f.File = &n
+	}
+}
+
+// Ready is true when nothing is left to load or colour.
+func (a *App) Ready() bool {
+	if !a.started || a.refreshing || a.opening {
+		return false
+	}
+	for _, f := range a.doc.files {
+		if f.waiting() || f.queued || f.hasText() && !f.message && f.colours[a.engine] == nil {
+			return false
+		}
+	}
+	return a.state != nil
+}
+
+// openCommit loads a commit and shows it.
+func (a *App) openCommit(id string) {
+	a.asked++
+	asked := a.asked
+	a.started, a.opening = true, true
+	a.background(func() {
+		c, err := a.repo.Commit(id)
+		a.post(func() {
+			if asked != a.asked {
+				return
+			}
+			a.opening = false
+			if err != nil {
+				a.msg = err.Error()
+				if a.none() {
+					a.doc.empty = a.msg
+				}
+				return
+			}
+			a.open(commitDoc(c))
+		})
+	})
+}
+
+// showChanges puts the uncommitted files in the main area.
+func (a *App) showChanges() {
+	a.asked++ // a commit that is still loading must not replace it
+	a.started, a.opening = true, false
+	if a.doc != a.changes {
+		a.open(a.changes)
+	}
+}
+
+// refresh reads the repository again. The old content stays until the new
+// content of the files on the screen is ready.
+func (a *App) refresh() {
+	if a.refreshing {
+		a.again = true
+		return
+	}
+	a.refreshing = true
+	n := max(len(a.entries), logPage)
+	a.background(func() {
+		s, err := a.repo.Changes()
+		var es []git.Entry
+		if err == nil && s.Head != "" {
+			es, err = a.repo.Log(s.Head, 0, n)
+		}
+		a.post(func() {
+			if err != nil {
+				a.refreshed(err.Error())
+				return
+			}
+			a.swapHistory(s.Head, es)
+			next := changesDoc(s)
+			if a.doc != a.changes {
+				a.state, a.changes, a.stale = s, next, true
+				a.refreshed("Refreshed")
+				return
+			}
+			a.swap(s, next, 0)
+		})
+	})
+}
+
+func (a *App) refreshed(m string) {
+	a.refreshing = false
+	if !a.noted || m != "Refreshed" {
+		a.msg = m
+	}
+	a.noted = false
+	if a.again {
+		a.again = false
+		a.refresh()
+	}
+}
+
+// swap replaces the uncommitted files. It first loads the ones that will be
+// on the screen, and comes back if the user has moved on to others.
+func (a *App) swap(s *git.State, next *document, tries int) {
+	if a.doc != a.changes { // the user has opened a commit meanwhile
+		a.state, a.changes, a.stale = s, next, true
+		a.refreshed("Refreshed")
+		return
+	}
+	var need []int
+	to := map[int]int{} // old file to new file
+	for i, f := range a.doc.files {
+		to[i] = counterpart(next.files, f)
+	}
+	if !a.none() {
+		f0, f1 := a.visible()
+		cur, _, _ := a.locate(a.cur)
+		for i := f0; i <= f1; i++ {
+			k := to[i]
+			if k < 0 {
+				continue
+			}
+			f, n := a.doc.files[i], next.files[k]
+			if f.wanted {
+				n.wanted = true
+			}
+			if (f.loaded || i == cur) && n.waiting() && len(need) < 64 && !slices.Contains(need, k) {
+				need = append(need, k)
+			}
+		}
+	}
+	if len(need) > 0 && tries < 5 {
+		sort.Ints(need)
+		var loads []func() []git.Loaded
+		for i := 0; i < len(need); { // each call takes one group
+			j := i
+			for j < len(need) && next.files[need[j]].Group == next.files[need[i]].Group {
+				j++
+			}
+			loads = append(loads, a.loader(next, need[i:j]))
+			i = j
+		}
+		a.background(func() {
+			var got []git.Loaded
+			for _, load := range loads {
+				got = append(got, load()...)
+			}
+			a.post(func() {
+				for k, i := range need {
+					next.files[i].take(got[k])
+				}
+				a.swap(s, next, tries+1)
+			})
+		})
+		return
+	}
+	p, row := a.mark(), a.cur-a.top
+	old := a.doc
+	if a.searching {
+		a.home = follow(old, next, to, a.home)
+	}
+	hadPlace := !a.none()
+	for i, f := range old.files {
+		k := to[i]
+		if k < 0 || !next.files[k].same(f) {
+			continue
+		}
+		n := next.files[k]
+		n.collapsed, n.wanted = f.collapsed, f.wanted
+		if n.hasText() && f.hasText() && n.text.Buf == f.text.Buf {
+			n.text, n.expand, n.colours, n.shade = f.text, f.expand, f.colours, f.shade
+		}
+	}
+	a.gen++
+	a.loading, a.painting = 0, 0
+	a.pick = nil
+	a.state, a.changes, a.doc = s, next, next
+	a.lay = nil
+	if hadPlace {
+		p = follow(old, next, to, p)
+	}
+	a.relayout(p, row)
+	a.count()
+	a.refreshed("Refreshed")
+}
+
+func (f *file) same(g *file) bool { return f.Path == g.Path && f.Group == g.Group }
+
+// counterpart finds a file in the new list: the same entry, or the same path
+// in another group, as after staging it in the shell.
+func counterpart(fs []*file, f *file) int {
+	if i := slices.IndexFunc(fs, f.same); i >= 0 {
+		return i
+	}
+	return slices.IndexFunc(fs, func(g *file) bool { return g.Path == f.Path })
+}
+
+// follow finds the reader's line after a refresh.
+func follow(old, next *document, to map[int]int, p place) place {
+	k := to[p.file]
+	if k < 0 { // the file is gone: its neighbour takes its place
+		for i := p.file; i >= 0; i-- {
+			if to[i] >= 0 {
+				return place{file: min(to[i]+1, max(0, len(next.files)-1)), side: p.side}
+			}
+		}
+		return place{side: p.side}
+	}
+	f, n := old.files[p.file], next.files[k]
+	q := place{file: k, kind: p.kind, unit: p.unit, side: p.side, off: p.off}
+	if p.kind != kCode && p.kind != kGap || !f.hasText() || !n.hasText() || f.text == n.text {
+		return q
+	}
+	side := p.side
+	if f.text.One || n.text.One {
+		side = 1
+	}
+	u := p.unit
+	x := f.text.Units[u]
+	if side == 1 && x.N < 0 || side == 0 && x.O < 0 {
+		side = 1 - side
+	}
+	i, exact := doc.Follow(f.text.SideLines(side), n.text.SideLines(side), f.text.Number(u, side)-1)
+	us := n.text.Side(side)
+	if len(us) == 0 {
+		return place{file: k, side: p.side}
+	}
+	q.unit, q.side = us[i], side
+	if !exact {
+		q.off = 0
+	}
+	return q
+}

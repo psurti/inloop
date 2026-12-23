@@ -1,0 +1,460 @@
+package view
+
+import (
+	"sort"
+	"strings"
+	"time"
+
+	"zm/internal/colour"
+)
+
+const escWait = 2 * time.Second
+
+// Key handles one key, named as in "ctrl+n", "down", "enter", "esc" or "a".
+func (a *App) Key(k string) {
+	a.msg = ""
+	if strings.HasPrefix(k, "alt+") {
+		k = "esc " + k[4:]
+	}
+	if a.ask != nil {
+		p := a.ask
+		a.ask = nil
+		if k == "enter" || k == "o" {
+			p.yes()
+		}
+		return
+	}
+	if a.searching {
+		if strings.HasPrefix(k, "esc ") {
+			k = "esc"
+		}
+		a.searchKey(k)
+		return
+	}
+	if a.esc && k != "esc" {
+		a.esc = false
+		switch k {
+		case "v", "<", ">", "enter", "w":
+			k = "esc " + k
+		}
+	}
+	if a.help && a.helpKey(k) {
+		return
+	}
+	switch k {
+	case "esc":
+		switch {
+		case a.esc: // twice
+			a.esc, a.pick = false, nil
+		case a.pick != nil && !a.help: // Esc w copies what is selected
+			a.waitEsc()
+		case !a.closeTop():
+			a.waitEsc()
+		}
+		return
+	case "ctrl+g":
+		a.esc = false
+		a.closeTop()
+		return
+	}
+	if a.sideFocus && a.sideKey(k) {
+		return
+	}
+	if a.common(k) || a.none() {
+		return
+	}
+	a.mainKey(k)
+}
+
+// closeTop closes the innermost thing that is open.
+func (a *App) closeTop() bool {
+	switch {
+	case a.help:
+		a.help = false
+	case a.pick != nil:
+		a.pick = nil
+	case a.sideOn && a.W < wide:
+		a.showSide(false, false)
+	default:
+		return false
+	}
+	return true
+}
+
+func (a *App) waitEsc() {
+	a.esc = true
+	a.escN++
+	n := a.escN
+	time.AfterFunc(escWait, func() {
+		a.post(func() {
+			if a.escN == n {
+				a.esc = false
+			}
+		})
+	})
+}
+
+// common holds the keys that work in the sidebar and in the main area.
+func (a *App) common(k string) bool {
+	switch k {
+	case "q":
+		a.Quit = true
+	case "?":
+		a.help, a.helpTop = true, 0
+	case "r":
+		a.msg = "Refreshing"
+		a.refresh()
+	case "1":
+		a.setTab(tabChanges)
+	case "2":
+		a.setTab(tabHistory)
+	case "b":
+		on := !a.sideOn
+		a.showSide(on, a.W < wide)
+		if a.W >= wide {
+			a.sideHid = !on
+		}
+	case "{", "}":
+		if !a.sideOn {
+			a.msg = "The sidebar is hidden. Press b to show it"
+			break
+		}
+		n := 4
+		if k == "{" {
+			n = -4
+		}
+		a.setSideW(a.sideW() + n)
+	case "tab":
+		if !a.sideOn {
+			a.showSide(true, true)
+		} else if a.W < wide {
+			a.showSide(false, false)
+		} else {
+			a.sideFocus = !a.sideFocus
+		}
+		if a.sideFocus {
+			a.moveSel(0)
+		}
+	case "t":
+		a.engine = 1 - a.engine
+		a.msg = "Colours: " + a.engine.String()
+		if a.hooks.SaveEngine != nil {
+			a.hooks.SaveEngine(a.engine)
+		}
+		a.schedule()
+	case "f":
+		a.toggleFull()
+	case "s":
+		a.unified = !a.unified
+		if a.W < 100 {
+			a.msg = "Unified below 100 columns. From 100 columns: " + a.layoutName()
+			break
+		}
+		a.change(nil, func() {})
+		a.msg = "Layout: " + a.layoutName()
+	case "/", "ctrl+s", "ctrl+r":
+		a.leaveSide()
+		a.startSearch(k != "ctrl+r")
+	default:
+		return false
+	}
+	return true
+}
+
+func (a *App) layoutName() string {
+	if a.unified {
+		return "unified"
+	}
+	return "side by side"
+}
+
+func (a *App) toggleFull() {
+	p, row := a.mark(), a.cur-a.top
+	a.cfg.full = !a.cfg.full
+	a.lay = nil
+	a.relayout(p, row)
+	a.schedule()
+}
+
+func (a *App) mainKey(k string) {
+	switch k {
+	case "ctrl+n", "down":
+		a.moveTo(a.cur + 1)
+	case "ctrl+p", "up":
+		a.moveTo(a.cur - 1)
+	case "ctrl+v", "pgdown":
+		a.page(1)
+	case "esc v", "pgup":
+		a.page(-1)
+	case "esc <", "home":
+		a.moveTo(0)
+	case "esc >", "end":
+		a.moveTo(a.total() - 1)
+	case "ctrl+b", "left":
+		a.side = 0
+	case "ctrl+f", "right":
+		a.side = 1
+	case "n":
+		a.nextChange(1)
+	case "p":
+		a.nextChange(-1)
+	case "]":
+		a.nextFile(1)
+	case "[":
+		a.nextFile(-1)
+	case "enter":
+		a.enter()
+	case "c":
+		a.collapseAll()
+	case "e", "E":
+		a.expand(k == "e")
+	case "o", "esc enter":
+		a.openFile()
+	case "m":
+		p := a.mark()
+		a.pick = &p
+		a.msg = "Selecting. Move to extend, y to copy, Ctrl+G to stop"
+	case "y", "esc w":
+		a.copyLines()
+	case "Y":
+		a.copyName()
+	}
+}
+
+func (a *App) page(n int) {
+	r, was := a.cur-a.top, a.cur
+	a.top = min(max(0, a.top+n*max(1, a.body()-2)), a.limit())
+	a.cur = min(a.top+r, a.total()-1)
+	if a.cur == was { // already at an edge
+		a.cur = 0
+		if n > 0 {
+			a.cur = a.total() - 1
+		}
+	}
+	a.moveTo(a.cur)
+}
+
+func (a *App) nextFile(n int) {
+	fi, _, _ := a.locate(a.cur)
+	if n < 0 && a.cur > a.tops[fi] {
+		n = 0
+	}
+	if fi+n < 0 || fi+n >= len(a.lay) {
+		a.msg = map[int]string{1: "This is the last file", -1: "This is the first file"}[n]
+		return
+	}
+	a.rowTo(fi + n)
+}
+
+func (a *App) nextChange(dir int) {
+	fi, _, _ := a.locate(a.cur)
+	for ; fi >= 0 && fi < len(a.lay); fi += dir {
+		L := a.lay[fi]
+		y := a.cur - a.tops[fi]
+		first := func(i int) bool { // marks next to each other are one change
+			if i == 0 {
+				return true
+			}
+			r, _ := L.at(int(L.marks[i]))
+			return !L.rows[r-1].change
+		}
+		i := sort.Search(len(L.marks), func(i int) bool { return int(L.marks[i]) > y })
+		if dir < 0 {
+			i = sort.Search(len(L.marks), func(i int) bool { return int(L.marks[i]) >= y }) - 1
+		}
+		for ; i >= 0 && i < len(L.marks); i += dir {
+			if first(i) {
+				to := a.tops[fi] + int(L.marks[i])
+				if to < a.top || to >= a.top+a.body() { // leave some context above
+					a.top = min(max(0, to-a.body()/4), a.limit())
+				}
+				a.moveTo(to)
+				return
+			}
+		}
+	}
+	a.msg = map[int]string{1: "This is the last change", -1: "This is the first change"}[dir]
+}
+
+// enter collapses or expands a file, or shows more lines in a gap.
+func (a *App) enter() {
+	f, r, fi := a.row(a.cur)
+	if f.message {
+		return
+	}
+	if r.kind == kGap {
+		a.expand(true)
+		return
+	}
+	a.toggle(fi)
+}
+
+func (a *App) toggle(fi int) {
+	f := a.doc.files[fi]
+	a.change([]int{fi}, func() {
+		f.collapsed = !f.collapsed
+		if f.tooLarge && !f.collapsed {
+			f.wanted = true
+		}
+	})
+}
+
+func (a *App) collapseAll() {
+	all := true
+	for _, f := range a.doc.files {
+		all = all && (f.collapsed || f.message || f.tooLarge && !f.wanted)
+	}
+	var ids []int
+	for i, f := range a.doc.files {
+		if !f.message && (!f.tooLarge || f.wanted) && f.collapsed == all {
+			ids = append(ids, i)
+		}
+	}
+	a.change(ids, func() {
+		for _, i := range ids {
+			a.doc.files[i].collapsed = !all
+		}
+	})
+}
+
+// expand shows more of the nearest gap, below or above the current line.
+func (a *App) expand(below bool) {
+	fi, i, _ := a.locate(a.cur)
+	L, f := a.lay[fi], a.doc.files[fi]
+	for k := i; k >= 0 && k < len(L.rows); {
+		if r := L.rows[k]; r.kind == kGap {
+			a.change([]int{fi}, func() {
+				m := map[int32][2]int32{} // a copy: a search may be reading it
+				for u, v := range f.expand {
+					m[u] = v
+				}
+				x := m[r.unit]
+				if below {
+					x[0] += 20
+				} else {
+					x[1] += 20
+				}
+				m[r.unit] = x
+				f.expand = m
+			})
+			return
+		}
+		if below {
+			k++
+		} else {
+			k--
+		}
+	}
+	a.msg = "No hidden lines there"
+}
+
+// Mouse handles "left", "drag", "release", "up" and "down" at a cell.
+func (a *App) Mouse(x, y int, b string) {
+	n := 3
+	if b == "up" {
+		n = -3
+	}
+	sideW, y0 := a.sideW(), a.y0()
+	inBody := y >= y0 && y < a.H-1
+	inSide := a.sideOn && x < sideW && inBody
+	switch b {
+	case "up", "down":
+		switch {
+		case a.help:
+			a.helpTop += n / 3
+		case inSide:
+			a.sideScroll(n)
+		default:
+			a.scroll(n)
+		}
+		return
+	case "drag":
+		switch {
+		case a.dragging:
+			a.drag = max(1, x+1)
+		case a.selecting && !a.none():
+			if a.pick == nil {
+				p := a.mark()
+				a.pick = &p
+			}
+			a.moveTo(a.top + max(-1, min(y-y0, a.body())))
+		}
+		return
+	case "release":
+		a.dragging, a.selecting = false, false
+		return
+	}
+	a.msg = ""
+	if a.help || a.ask != nil {
+		a.help, a.ask = false, nil
+		return
+	}
+	a.pick = nil
+	switch {
+	case y == 0:
+		if x >= a.W-len(fullLabel(true))-1 {
+			a.toggleFull()
+		}
+	case !inBody:
+	case a.sideOn && (x == sideW-1 || x == sideW):
+		a.dragging = true
+	case inSide && y == y0:
+		if x < sideW/2 {
+			a.setTab(tabChanges)
+		} else {
+			a.setTab(tabHistory)
+		}
+	case inSide:
+		if a.searching {
+			a.closeSearch()
+		}
+		a.sideFocus = true
+		a.choose(a.from[a.tab] + (y-y0-1)/a.sideH())
+	case a.sideOn && a.W < wide:
+		a.showSide(false, false)
+	default:
+		a.sideFocus = false
+		a.click(x, a.top+y-y0)
+	}
+}
+
+func (a *App) click(x, y int) {
+	if a.none() || y >= a.total() {
+		return
+	}
+	f, r, fi := a.row(y)
+	head := r.kind == kHead
+	if y == a.top && !f.message && !head { // the header that stays at the top
+		head = true
+		y = a.tops[fi]
+	}
+	a.cur = y
+	if y < a.top {
+		a.top = y
+	}
+	if a.cfg.split && r.a != r.b {
+		a.side = 0
+		if x-a.mainX() > (a.mainW()-2)/2 {
+			a.side = 1
+		}
+	}
+	switch {
+	case head:
+		if l, w := a.openLabel(f); w > 0 && x >= l && x < l+w {
+			a.openFile()
+			return
+		}
+		a.toggle(fi)
+	case r.kind == kGap:
+		a.expand(true)
+	case r.kind == kCode:
+		a.selecting = true
+		a.schedule()
+	}
+}
+
+// Engine is the colouring engine in use.
+func (a *App) Engine() colour.Engine { return a.engine }
+
+// Typing is true while keys are text and not commands.
+func (a *App) Typing() bool { return a.searching }

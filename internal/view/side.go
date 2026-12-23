@@ -1,0 +1,282 @@
+package view
+
+import (
+	"slices"
+
+	"zm/internal/doc"
+	"zm/internal/git"
+)
+
+const (
+	wide    = 150 // columns from which the sidebar fits beside the diff
+	sideMin = 24
+	mainMin = 60
+)
+
+type sidebar struct {
+	tab       int
+	sideOn    bool
+	sideHid   bool // the user hid it in a wide window
+	sideFocus bool
+	sel, from [3]int // chosen entry and first visible one, for each tab
+	want      int    // the width the user chose
+	drag      int    // a width from dragging, applied once for each drawing
+	dragging  bool
+	selecting bool // the pointer is held down in the main area
+}
+
+type history struct {
+	entries []git.Entry
+	logHead string
+	logging bool
+	logged  bool // nothing older is left
+	logErr  string
+}
+
+// item is one entry of the Changes tab: a heading, or a file.
+type item struct {
+	head string
+	file int
+}
+
+func (a *App) items() (out []item) {
+	last := doc.InCommit
+	for i, f := range a.changes.files {
+		if f.Group != last {
+			last = f.Group
+			n := 0
+			for _, g := range a.changes.files[i:] {
+				if g.Group != last {
+					break
+				}
+				n++
+			}
+			out = append(out, item{head: last.String() + "  " + plural(n, "file", "files"), file: -1})
+		}
+		out = append(out, item{file: i})
+	}
+	return
+}
+
+// sideW is the chosen width, limited by the window but not forgotten.
+func (a *App) sideW() int {
+	limit := a.W - mainMin
+	if a.W < wide { // it covers the diff
+		limit = a.W - 4
+	}
+	return max(sideMin, min(a.want, limit))
+}
+
+func (a *App) setSideW(w int) {
+	old, was := a.sideW(), a.want
+	a.want = w
+	w = a.sideW()
+	a.want = was
+	if w != old {
+		a.change(nil, func() { a.want = w })
+	}
+}
+
+// Entries of the history take two rows.
+func (a *App) sideH() int {
+	if a.tab == tabHistory {
+		return 2
+	}
+	return 1
+}
+func (a *App) sideRows() int { return max(1, (a.body()-1)/a.sideH()) }
+
+func (a *App) sideLen() int {
+	if a.tab == tabHistory {
+		return len(a.entries)
+	}
+	return len(a.items())
+}
+
+func (a *App) showSide(on, focus bool) {
+	if on != a.sideOn {
+		a.change(nil, func() { a.sideOn = on })
+	}
+	a.sideFocus = on && focus
+	if on {
+		a.sideHid = false
+	}
+}
+
+func (a *App) setTab(t int) {
+	a.tab = t
+	a.showSide(true, true)
+	if t == tabHistory && len(a.entries) == 0 {
+		a.loadHistory()
+	}
+	a.moveSel(0)
+}
+
+// moveSel moves the highlight and skips headings.
+func (a *App) moveSel(n int) {
+	t := a.tab
+	last := a.sideLen() - 1
+	a.sel[t] = max(0, min(a.sel[t]+n, last))
+	if t == tabChanges {
+		it := a.items()
+		ok := func() bool { return a.sel[t] >= 0 && a.sel[t] < len(it) && it[a.sel[t]].file >= 0 }
+		d := 1
+		if n < 0 {
+			d = -1
+		}
+		for !ok() && a.sel[t]+d >= 0 && a.sel[t]+d <= last {
+			a.sel[t] += d
+		}
+		if !ok() && last > 0 {
+			a.sel[t] = 1
+		}
+	}
+	a.reveal()
+	a.moreHistory()
+}
+
+// reveal scrolls the sidebar until the highlight is visible.
+func (a *App) reveal() {
+	t, rows := a.tab, a.sideRows()
+	a.from[t] = min(a.from[t], a.sel[t])
+	a.from[t] = max(a.from[t], a.sel[t]-rows+1, 0)
+	if t == tabChanges && a.sel[t] == 1 {
+		a.from[t] = 0 // keep the first heading in view
+	}
+}
+
+func (a *App) sideScroll(n int) {
+	t := a.tab
+	a.from[t] = max(0, min(a.from[t]+n/a.sideH(), a.sideLen()-a.sideRows()))
+	a.moreHistory()
+}
+
+func (a *App) sideKey(k string) bool {
+	page := max(1, a.sideRows()-1)
+	switch k {
+	case "ctrl+n", "down":
+		a.moveSel(1)
+	case "ctrl+p", "up":
+		a.moveSel(-1)
+	case "ctrl+v", "pgdown":
+		a.moveSel(page)
+	case "pgup", "esc v":
+		a.moveSel(-page)
+	case "home", "esc <":
+		a.moveSel(-a.sideLen())
+	case "end", "esc >":
+		a.moveSel(a.sideLen())
+	case "enter":
+		a.choose(a.sel[a.tab])
+	case "Y":
+		if a.tab == tabHistory && a.sel[2] < len(a.entries) {
+			a.copy(a.entries[a.sel[2]].ID, "Copied the commit identifier")
+		} else if f := a.chosen(); f != nil {
+			a.copy(f.Path, "Copied the path")
+		}
+	case "o", "esc enter":
+		f := a.chosen()
+		if f == nil {
+			a.msg = "Open the commit first"
+			return true
+		}
+		a.choose(a.sel[a.tab])
+		a.openFile()
+	default:
+		return false
+	}
+	return true
+}
+
+// chosen is the highlighted file of the Changes tab.
+func (a *App) chosen() *file {
+	if it := a.items(); a.tab == tabChanges && a.sel[1] < len(it) && it[a.sel[1]].file >= 0 {
+		return a.changes.files[it[a.sel[1]].file]
+	}
+	return nil
+}
+
+func (a *App) choose(i int) {
+	if i < 0 || i >= a.sideLen() {
+		return
+	}
+	if a.tab == tabChanges {
+		fi := a.items()[i].file
+		if fi < 0 {
+			return
+		}
+		a.sel[1] = i
+		a.leaveSide()
+		a.closeSearch()
+		a.pick = nil
+		a.showChanges()
+		a.rowTo(fi)
+		return
+	}
+	a.sel[2] = i
+	a.leaveSide()
+	a.openCommit(a.entries[i].ID)
+}
+
+// leaveSide gives the keys to the diff, and uncovers it.
+func (a *App) leaveSide() {
+	a.sideFocus = false
+	if a.W < wide {
+		a.showSide(false, false)
+	}
+}
+
+const logPage = 200
+
+func (a *App) loadHistory() {
+	if a.logging || a.logged || a.state == nil && a.logHead == "" {
+		return
+	}
+	if a.logHead == "" {
+		if a.logHead = a.state.Head; a.logHead == "" {
+			a.logged = true
+			return
+		}
+	}
+	a.logging = true
+	head, n := a.logHead, len(a.entries)
+	a.background(func() {
+		es, err := a.repo.Log(head, n, logPage)
+		a.post(func() {
+			a.logging = false
+			if head != a.logHead || n != len(a.entries) { // refreshed meanwhile
+				return
+			}
+			if err != nil {
+				a.logErr, a.logged = err.Error(), true
+				return
+			}
+			a.entries = append(a.entries, es...)
+			a.logged = len(es) < logPage
+		})
+	})
+}
+
+func (a *App) moreHistory() {
+	if a.tab == tabHistory && a.from[2]+2*a.sideRows() > len(a.entries) {
+		a.loadHistory()
+	}
+}
+
+// swapHistory puts in a new list and keeps the highlight on its commit.
+func (a *App) swapHistory(head string, es []git.Entry) {
+	id := ""
+	if a.sel[2] < len(a.entries) {
+		id = a.entries[a.sel[2]].ID
+	}
+	shift := a.sel[2] - a.from[2]
+	n := max(len(a.entries), logPage)
+	a.entries, a.logHead, a.logErr = es, head, ""
+	a.logged = len(es) < n
+	if i := slices.IndexFunc(es, func(e git.Entry) bool { return e.ID == id }); i >= 0 {
+		a.sel[2] = i
+		a.from[2] = max(0, i-shift)
+	}
+	a.sel[2] = max(0, min(a.sel[2], len(es)-1))
+	a.from[2] = max(0, min(a.from[2], len(es)-a.sideRows()))
+}

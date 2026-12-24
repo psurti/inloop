@@ -1,5 +1,5 @@
-// Package git reads a repository through the git command. Nothing in it writes
-// to the repository.
+// Package git reads a repository through the git command. Only write.go holds
+// commands that change one.
 package git
 
 import (

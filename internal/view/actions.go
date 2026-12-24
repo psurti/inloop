@@ -136,7 +136,7 @@ func (a *App) openFile() {
 			}
 			start := func() { a.Edit = &Edit{Command: editor, Path: path, Line: line} }
 			if moved {
-				a.ask = &prompt{"This file has changed since this commit, so the line may have moved. Enter opens it, Esc cancels", start}
+				a.ask = &prompt{text: "This file has changed since this commit, so the line may have moved. Enter opens it, Esc cancels", yes: start}
 				return
 			}
 			start()
@@ -147,6 +147,11 @@ func (a *App) openFile() {
 // Edited is called when the editor's command has finished. The note says what
 // the user should know, such as a line number that could not be passed on.
 func (a *App) Edited(note string, err error) {
+	if fn := a.after; fn != nil {
+		a.after = nil
+		fn(note, err)
+		return
+	}
 	a.refresh()
 	if err != nil {
 		note = "The editor failed: " + err.Error()

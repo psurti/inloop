@@ -28,6 +28,16 @@ type driver struct {
 	saved []colour.Engine
 }
 
+var supports = map[testing.TB]string{}
+
+// support is the same folder for every start within a test.
+func support(t testing.TB) string {
+	if supports[t] == "" {
+		supports[t] = t.TempDir()
+	}
+	return supports[t]
+}
+
 func start(t testing.TB, dir string, w, h int) *driver {
 	t.Helper()
 	r, err := git.Open(context.Background(), dir)
@@ -39,6 +49,7 @@ func start(t testing.TB, dir string, w, h int) *driver {
 		Copy:       func(s string) error { d.clip = s; return nil },
 		SaveEngine: func(e colour.Engine) { d.saved = append(d.saved, e) },
 		Helper:     page.NewHelper(context.Background()),
+		Support:    support(t),
 	})
 	d.Resize(w, h)
 	d.Start()
@@ -74,6 +85,9 @@ func (d *driver) settle() {
 func (d *driver) press(keys ...string) *driver {
 	for _, k := range keys {
 		d.Key(k)
+		if d.busy != "" {
+			d.settle() // keys do nothing while a conflict opens or is saved
+		}
 	}
 	d.settle()
 	return d
@@ -161,7 +175,7 @@ func TestOpensOnConflicts(t *testing.T) {
 	g.Conflict("z.txt", numbered(30), numbered(30, "15=ours"), numbered(30, "15=theirs"))
 	g.Write("a.txt", "b\n")
 	d := start(t, g.Dir, 120, 40)
-	d.has("Merge in progress. To continue: git merge --continue", "Conflict: both modified. It cannot be resolved in this view.", "< ours", "> theirs", "unchanged lines")
+	d.has("Merge in progress. To continue: git merge --continue", "Conflict: both modified. R resolves it.", "< ours", "> theirs", "unchanged lines")
 	if !strings.Contains(d.line(2), "z.txt conflicted") {
 		t.Errorf("first is %q", d.line(2))
 	}

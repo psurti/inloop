@@ -123,7 +123,7 @@ func kind(mode string) string {
 // Facts lists what the lines of text do not show.
 func (f *File) Facts() (s []string) {
 	if f.Group == Conflicted {
-		return []string{"Conflict: " + f.ConflictText() + ". It cannot be resolved in this view."}
+		return []string{"Conflict: " + f.ConflictText() + ". R resolves it."}
 	}
 	o, n := f.Old(), f.New()
 	switch {

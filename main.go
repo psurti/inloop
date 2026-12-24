@@ -1,4 +1,5 @@
-// zm shows git changes and commits in the terminal, and changes nothing.
+// zm shows git changes and commits in the terminal, and helps to resolve merge
+// conflicts.
 package main
 
 import (
@@ -19,7 +20,7 @@ import (
 )
 
 const usage = `zm shows the uncommitted changes and the commits of the git repository in the
-current folder. It never changes the repository.
+current folder. It changes a file only when you resolve its merge conflicts.
 
 usage: zm
 
@@ -70,6 +71,7 @@ func run() int {
 		Copy:       term.Copy,
 		SaveEngine: saveEngine,
 		Helper:     page.NewHelper(ctx),
+		Support:    support(),
 	})
 	sig, err := term.Run(a, wake)
 	if err != nil {
@@ -91,11 +93,19 @@ func version() string {
 // The colouring engine is the one choice that zm remembers. It works normally
 // if the file cannot be read or written.
 func engineFile() string {
-	d, err := os.UserConfigDir() // ~/Library/Application Support
+	if d := support(); d != "" {
+		return filepath.Join(d, "engine")
+	}
+	return ""
+}
+
+// support is zm's own folder in ~/Library/Application Support.
+func support() string {
+	d, err := os.UserConfigDir()
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(d, "zm", "engine")
+	return filepath.Join(d, "zm")
 }
 
 func loadEngine() colour.Engine {

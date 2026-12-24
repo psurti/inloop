@@ -6,8 +6,9 @@ Created in [T3 Code](https://t3.codes).
 
 A quick look at git changes from the terminal, for macOS Terminal and iTerm2. It
 shows uncommitted changes and commits side by side or unified, as changed lines
-or full files, in Zed's layout and One Dark colours. It never changes the
-repository.
+or full files, in Zed's layout and One Dark colours. It also resolves merge
+conflicts, one file at a time. That is the only thing with which it changes a
+repository. It never commits, continues or aborts.
 
 ## Use
 
@@ -27,20 +28,36 @@ Press `?` for all keys. The main ones:
 | `/` or Ctrl+S | Search |
 | `o` | Open the file in the editor git uses |
 | `r` | Refresh |
+| `R` | Resolve the conflicts of the current file |
+
+On the conflict screen:
+
+| Keys | Action |
+| --- | --- |
+| `,` `.` | Take the left or the right side alone |
+| `<` `>` | Add the left or the right side after what is taken |
+| `0` `x` | Take the original text, swap the order of both sides |
+| `n` `p` | Next and previous undecided conflict |
+| `o` | Correct the result in your editor |
+| `u` `U` | Undo, redo |
+| `w` | Save progress. git still lists the file as conflicted |
+| `W` | Mark the file resolved, which writes and stages it |
+| `]` `[` `q` | Next and previous conflicted file, back to the diff view |
 
 On a page, changed parts have a `+`, and `-` shows where text was removed. Mermaid
 diagrams are pictures in iTerm2 3.7 or later, and drawn as text in macOS Terminal,
 inside tmux, with `NO_COLOR`, and if the pictures' font lacks a letter. If zm finds
 that a text drawing is incomplete, it shows the diagram's source instead.
 
-zm remembers one thing, the colouring engine chosen with `t`, in
-`~/Library/Application Support/zm/`.
+zm keeps these in `~/Library/Application Support/zm/`: the colouring engine chosen
+with `t`, unsaved decisions about conflicts, and files as they were before zm
+changed them, for 14 days. Only you can read the last two.
 
 ## Test
 
     make check                        # formatting, modules, vet, tests, govulncheck, build
     make test                         # only the tests
-    make screens REPO=path/to/repo    # compare screens in a simulated terminal
+    make screens REPO=path/to/repo    # compare screens in a simulated terminal. Conflicts are made in its own folder
     ZM_DOCS=path/to/folder go test -v -run Documents ./internal/page    # read every Markdown file below it
     ZM_REPOS=path/to/repo go test ./internal/git     # compare with git on more repositories
 

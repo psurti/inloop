@@ -9,6 +9,7 @@ import (
 
 	"zm/internal/colour"
 	"zm/internal/doc"
+	"zm/internal/resolve"
 )
 
 var (
@@ -26,6 +27,15 @@ func (a *App) Frame() *Frame {
 	f := newFrame(max(a.W, 1), max(a.H, 1), base)
 	if a.W < 40 || a.H < 10 {
 		f.text(0, 0, a.W, "Please enlarge the window", base)
+		f.settle()
+		return f
+	}
+	if a.mg != nil {
+		a.drawMerge(f)
+		a.drawBottom(f)
+		if a.help {
+			a.drawHelp(f)
+		}
 		f.settle()
 		return f
 	}
@@ -61,12 +71,16 @@ func (a *App) drawTop(f *Frame) {
 	f.text(x+2, 0, end, a.doc.subject(), stPanel)
 	f.text(a.W-len(lab)-1, 0, a.W, lab, Style{FG: bgMain, BG: fgAccent, Bold: true, Mark: Current})
 	if a.y0() == 2 {
-		st := Style{FG: fgWarn, BG: bgPanel, Bold: true}
-		f.fill(0, 1, a.W, st)
-		op := a.state.Op
-		x := f.text(1, 1, a.W, op.Name+" in progress.", st)
-		f.text(x+1, 1, a.W, "To continue: "+op.Next, stPanel)
+		a.drawOperation(f)
 	}
+}
+
+func (a *App) drawOperation(f *Frame) {
+	st := Style{FG: fgWarn, BG: bgPanel, Bold: true}
+	f.fill(0, 1, a.W, st)
+	op := a.state.Op
+	x := f.text(1, 1, a.W, op.Name+" in progress.", st)
+	f.text(x+1, 1, a.W, "To continue: "+op.Next, stPanel)
 }
 
 func (a *App) drawBottom(f *Frame) {
@@ -75,6 +89,17 @@ func (a *App) drawBottom(f *Frame) {
 	long := "q quit  ? help  b sidebar  f full files  n next change  / search  r refresh"
 	short := "q quit ? help b side f full n next / find r refresh"
 	tiny := "q ? b f n / r"
+	if a.mg != nil {
+		long = "q back  ? help  n next undecided  , left  . right  u undo  w save  W resolved"
+		short = "q back ? help n next , left . right w save W done"
+		tiny = "q ? n , . w W"
+		switch {
+		case a.mg.f.Kind == resolve.Whole:
+			long, short, tiny = "q back  ? help  ,  .  choose  W resolved", "q back ? help , . choose W done", "q ? , . W"
+		case a.mg.f.Kind == resolve.Shell:
+			long, short, tiny = "q back  ? help  ] next conflicted file", "q back ? help ] next file", "q ? ]"
+		}
+	}
 	msg, st := "", stPanel
 	switch {
 	case a.searching:
@@ -84,6 +109,8 @@ func (a *App) drawBottom(f *Frame) {
 		msg, st.FG = a.ask.text, fgWarn
 	case a.esc:
 		msg = "Esc-  waiting for a second key"
+	case a.busy != "":
+		msg = a.busy
 	case a.msg != "":
 		msg = a.msg
 	case a.opening:
@@ -192,6 +219,17 @@ func (a *App) openLabel(d *file) (x, w int) {
 	return a.W - 1 - len(add) - len(del) - 4 - len(openText), len(openText)
 }
 
+const resolveText = "Resolve"
+
+// resolveLabel gives the position of a conflicted file's Resolve button.
+func (a *App) resolveLabel(d *file) (x, w int) {
+	l, w := a.openLabel(d)
+	if w == 0 || d.Group != doc.Conflicted {
+		return 0, 0
+	}
+	return l - len(resolveText) - 2, len(resolveText)
+}
+
 func (a *App) drawHead(f *Frame, x, y, w, fi int, c look) {
 	d := a.doc.files[fi]
 	st := Style{FG: fgText, BG: bgPanel, Bold: true}
@@ -220,6 +258,10 @@ func (a *App) drawHead(f *Frame, x, y, w, fi int, c look) {
 		if pl, s := a.pageLabel(d); s != "" {
 			f.text(pl, y, end, s, b)
 			n = pl
+		}
+		if rl, rw := a.resolveLabel(d); rw > 0 {
+			f.text(rl, y, end, resolveText, b)
+			n = rl
 		}
 	}
 	n--
@@ -313,7 +355,7 @@ func (a *App) drawMessage(f *Frame, x, y, w int, d *file, r *vrow, in int, c loo
 	}
 	light(&st, c)
 	f.fill(x, y, w, st)
-	a.drawCode(f, x+2, y, d, r, r.b, 1, in, st)
+	a.drawCode(f, x+2, y, a.cfg.width(r), d, r, r.b, 1, in, st)
 }
 
 func light(st *Style, c look) {
@@ -343,7 +385,7 @@ func (a *App) drawUnified(f *Frame, x, y, w int, d *file, r *vrow, in int, c loo
 		}
 		f.text(x+12, y, x+13, sign, num)
 	}
-	a.drawCode(f, x+gutterUni, y, d, r, l, side, in, st)
+	a.drawCode(f, x+gutterUni, y, a.cfg.width(r), d, r, l, side, in, st)
 }
 
 // back gives the background of a line and its sign.
@@ -404,7 +446,7 @@ func (a *App) drawSideCode(f *Frame, x, y, w int, d *file, r *vrow, l int32, sid
 		f.text(x, y, x+6, fmt.Sprintf("%5d", d.text.Number(r.unit, side)), n)
 		f.text(x+6, y, x+7, sign, n)
 	}
-	a.drawCode(f, x+gutter, y, d, r, l, side, in, st)
+	a.drawCode(f, x+gutter, y, a.cfg.width(r), d, r, l, side, in, st)
 }
 
 // differs gives the part of a paired line that is not in its partner.
@@ -459,10 +501,9 @@ func words(o, n string, p, e int) (int, int) {
 	return p, e
 }
 
-func (a *App) drawCode(f *Frame, x, y int, d *file, r *vrow, l int32, side, in int, st Style) {
+func (a *App) drawCode(f *Frame, x, y, cols int, d *file, r *vrow, l int32, side, in int, st Style) {
 	t := d.text
 	ln := t.Lines[l]
-	cols := a.cfg.width(r)
 	h := int(height(t, l, cols))
 	if in >= h {
 		return // the other side is taller
@@ -675,6 +716,9 @@ func (a *App) drawHistory(f *Frame, y, w int) {
 type help struct{ keys, what string }
 
 func (a *App) helpLines() []help {
+	if a.mg != nil {
+		return a.mergeHelp()
+	}
 	move := []help{
 		{"Ctrl+N Ctrl+P, arrows", "down, up"}, {"Ctrl+V  Esc v, Page keys", "page down, up"},
 		{"Esc <  Esc >, Home End", "start, end"},
@@ -685,6 +729,7 @@ func (a *App) helpLines() []help {
 		{"/  Ctrl+S  Ctrl+R", "search; again for next, previous"},
 		{"f", "changed lines or full files"}, {"s", "side by side or unified; on a page, one or two"},
 		{"v", "a Markdown file as a rendered page, or its diff"},
+		{"R", "resolve the conflicts of a file"},
 		{"t", "colours: tree-sitter or TextMate"}, {"r", "refresh"},
 		{"Esc  Ctrl+G", "close what is open"}, {"?", "this help"}, {"q", "quit"},
 	}
@@ -741,6 +786,10 @@ func (a *App) drawHelp(f *Frame) {
 	f.text(x+2, y, x+w, t, Style{FG: fgText, BG: bgSel, Bold: true})
 	for i := 0; i < n; i++ {
 		h := l[a.helpTop+i]
+		if h.keys == "" {
+			f.text(x+2, y+2+i, x+w-1, h.what, st)
+			continue
+		}
 		f.text(x+2, y+2+i, x+29, h.keys, key)
 		f.text(x+30, y+2+i, x+w-1, h.what, st)
 	}

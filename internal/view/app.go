@@ -12,6 +12,7 @@ import (
 	"zm/internal/doc"
 	"zm/internal/git"
 	"zm/internal/page"
+	"zm/internal/resolve"
 )
 
 // document is what the main area shows: one commit, or all uncommitted files.
@@ -41,11 +42,14 @@ const (
 type Edit struct {
 	Command, Path string
 	Line          int
+	Wait          bool // the command must not return before the user has finished
 }
 
 type prompt struct {
 	text string
-	yes  func()
+	yes  func()            // for Enter
+	keys map[string]func() // for other keys
+	no   func()            // for every key that means nothing here
 }
 
 // Hooks are the things that the view cannot do itself.
@@ -54,6 +58,7 @@ type Hooks struct {
 	Copy       func(string) error // put text on the clipboard
 	SaveEngine func(colour.Engine)
 	Helper     *page.Helper // reads Markdown and draws diagrams
+	Support    string       // folder for backups and unsaved decisions
 }
 
 type App struct {
@@ -94,6 +99,10 @@ type App struct {
 	sidebar
 	history
 
+	mg    *merging // the conflict screen, if it is open
+	busy  string   // what the conflict screen waits for
+	after func(note string, err error)
+
 	esc        bool
 	escN       int
 	help       bool
@@ -129,6 +138,11 @@ func New(repo *git.Repo, engine colour.Engine, h Hooks) *App {
 func (a *App) Start() {
 	a.background(func() {
 		s, err := a.repo.Changes()
+		var ds []*resolve.Draft
+		if st := a.store(); st != nil {
+			ds = st.Drafts()
+			defer st.Sweep(a.repo.Dir)
+		}
 		a.post(func() {
 			if err != nil {
 				a.started = true
@@ -139,7 +153,8 @@ func (a *App) Start() {
 			a.state, a.stale = s, true
 			a.changes = changesDoc(s)
 			a.loadHistory() // so that it is there when the user presses 2
-			if a.started {  // the user has already opened something
+			defer func() { a.offerDrafts(ds) }()
+			if a.started { // the user has already opened something
 				return
 			}
 			a.started = true
@@ -648,7 +663,7 @@ func (f *file) take(g git.Loaded) {
 
 // Ready is true when nothing is left to load or colour.
 func (a *App) Ready() bool {
-	if !a.started || a.refreshing || a.opening {
+	if !a.started || a.refreshing || a.opening || a.busy != "" || a.mg != nil && a.mg.colouring(a.engine) {
 		return false
 	}
 	for i, f := range a.doc.files {

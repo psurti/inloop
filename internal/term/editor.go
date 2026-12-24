@@ -29,6 +29,24 @@ func lineArgs(editor, path string, line int) ([]string, bool) {
 	return []string{path}, false
 }
 
+// waitArg is the option for editors whose command returns at once. It is empty
+// for others, and if the user's command has it already.
+func waitArg(editor string) string {
+	long, short := "", ""
+	switch program(editor) {
+	case "code", "code-insiders", "codium", "vscodium", "cursor", "windsurf", "zed", "zed-preview", "zeditor", "subl", "mate":
+		long, short = "--wait", "-w"
+	case "gvim", "mvim":
+		long, short = "--nofork", "-f"
+	}
+	for _, x := range strings.Fields(editor) {
+		if x == long || x == short {
+			return ""
+		}
+	}
+	return long
+}
+
 // program takes the name out of a command such as "/usr/bin/vim -f".
 func program(editor string) string {
 	e := strings.TrimSpace(editor)
@@ -53,6 +71,9 @@ func program(editor string) string {
 // edit runs the editor as git does, through the shell, and waits for it.
 func edit(e *view.Edit) (string, error) {
 	args, known := lineArgs(e.Command, e.Path, e.Line)
+	if w := waitArg(e.Command); e.Wait && w != "" {
+		args = append([]string{w}, args...)
+	}
 	c := exec.Command("/bin/sh", append([]string{"-c", e.Command + ` "$@"`, e.Command}, args...)...)
 	c.Stdin, c.Stdout, c.Stderr = os.Stdin, os.Stdout, os.Stderr
 	// Ctrl+C belongs to the editor while it runs.

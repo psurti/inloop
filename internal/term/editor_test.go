@@ -44,3 +44,15 @@ func TestEditRunsThroughTheShell(t *testing.T) {
 		t.Errorf("%q %v", note, err)
 	}
 }
+
+func TestWaitArg(t *testing.T) {
+	for in, want := range map[string]string{
+		"vim": "", "nano": "", "emacsclient -t": "",
+		"code": "--wait", "/usr/local/bin/zed": "--wait", `"/Applications/My Apps/subl" -n`: "--wait",
+		"code --wait": "", "subl -w": "", "gvim": "--nofork", "mvim -f": "",
+	} {
+		if got := waitArg(in); got != want {
+			t.Errorf("%s: %q, want %q", in, got, want)
+		}
+	}
+}

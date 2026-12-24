@@ -19,8 +19,13 @@ func (a *App) Key(k string) {
 	if a.ask != nil {
 		p := a.ask
 		a.ask = nil
-		if k == "enter" || k == "o" {
+		switch fn := p.keys[k]; {
+		case fn != nil:
+			fn()
+		case p.yes != nil && (k == "enter" || k == "o"):
 			p.yes()
+		case p.no != nil:
+			p.no()
 		}
 		return
 	}
@@ -46,7 +51,10 @@ func (a *App) Key(k string) {
 		switch {
 		case a.esc: // twice
 			a.esc, a.pick = false, nil
-		case a.pick != nil && !a.help: // Esc w copies what is selected
+			if a.mg != nil {
+				a.mg.pick = -1
+			}
+		case (a.pick != nil || a.mg != nil && a.mg.pick >= 0) && !a.help: // Esc w copies what is selected
 			a.waitEsc()
 		case !a.closeTop():
 			a.waitEsc()
@@ -54,7 +62,17 @@ func (a *App) Key(k string) {
 		return
 	case "ctrl+g":
 		a.esc = false
-		a.closeTop()
+		if !a.closeTop() && a.mg != nil {
+			a.mergeKey("q")
+		}
+		return
+	}
+	if a.mg != nil {
+		if a.help { // q closes only the help
+			a.help = false
+			return
+		}
+		a.mergeKey(k)
 		return
 	}
 	if a.sideFocus && a.sideKey(k) {
@@ -71,6 +89,11 @@ func (a *App) closeTop() bool {
 	switch {
 	case a.help:
 		a.help = false
+	case a.mg != nil:
+		if a.mg.pick < 0 {
+			return false
+		}
+		a.mg.pick = -1
 	case a.pick != nil:
 		a.pick = nil
 	case a.sideOn && a.W < wide:
@@ -144,6 +167,8 @@ func (a *App) common(k string) bool {
 		a.schedule()
 	case "f":
 		a.toggleFull()
+	case "R":
+		a.resolveCurrent()
 	case "v":
 		if !a.none() {
 			fi, _, _ := a.locate(a.cur)
@@ -359,8 +384,25 @@ func (a *App) expand(below bool) {
 	a.msg = "No hidden lines there"
 }
 
+// dismiss closes the help or a question, as a click does.
+func (a *App) dismiss() bool {
+	p := a.ask
+	if !a.help && p == nil {
+		return false
+	}
+	a.help, a.ask = false, nil
+	if p != nil && p.no != nil {
+		p.no()
+	}
+	return true
+}
+
 // Mouse handles "left", "drag", "release", "up" and "down" at a cell.
 func (a *App) Mouse(x, y int, b string) {
+	if a.mg != nil {
+		a.mergeMouse(x, y, b)
+		return
+	}
 	n := 3
 	if b == "up" {
 		n = -3
@@ -396,8 +438,7 @@ func (a *App) Mouse(x, y int, b string) {
 		return
 	}
 	a.msg = ""
-	if a.help || a.ask != nil {
-		a.help, a.ask = false, nil
+	if a.dismiss() {
 		return
 	}
 	a.pick = nil
@@ -457,6 +498,10 @@ func (a *App) click(x, y int) {
 		}
 		if l, s := a.pageLabel(f); s != "" && x >= l && x < l+len(s) {
 			a.togglePage(fi)
+			return
+		}
+		if l, w := a.resolveLabel(f); w > 0 && x >= l && x < l+w {
+			a.resolveFile(f.Path, "")
 			return
 		}
 		a.toggle(fi)

@@ -1,0 +1,385 @@
+package view
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"zm/internal/doc"
+	"zm/internal/git"
+	"zm/internal/github"
+)
+
+// reviewing is the state of zm review: the list of pull requests, and what is
+// on its way. The open one is kept as the comparison, in comparing.
+type reviewing struct {
+	hub       *github.Client // nil unless zm was started with review
+	pulls     []github.Pull
+	waits     map[int]bool // those that wait for the user's review
+	more      bool         // there are more than the list holds
+	answered  bool
+	listErr   string
+	pulling   bool      // the list, or a new version of the open one, is being read
+	getting   int       // the number of the one that is being opened, or 0
+	pullAgain bool      // r was pressed while pulling
+	behind    bool      // the open one arrived in another version than the list has
+	fresh     *document // a newer version of the open one, to show when it is opened again
+
+	welcome *document // what the main area shows before anything is opened
+
+	net    context.Context
+	hangUp func()
+	late   func()       // shows what arrived during a search, once that closes
+	stop   func()       // ends the fetch for the one that is being opened
+	online atomic.Int32 // tasks that use the network
+}
+
+// inPulls is true if the sidebar lists pull requests.
+func (a *App) inPulls() bool { return a.hub != nil && a.tab == tabCompare }
+
+// overNet is background for tasks that Close must end.
+func (a *App) overNet(fn func()) {
+	a.online.Add(1)
+	a.background(func() {
+		defer a.online.Add(-1)
+		fn()
+	})
+}
+
+// Close ends the use of the network. It waits a little, so that git can remove
+// what it has only half received.
+func (a *App) Close() {
+	a.hangUp()
+	for end := time.Now().Add(2 * time.Second); a.online.Load() > 0 && time.Now().Before(end); {
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// newAsk starts to open something. It replaces whatever was still on its way.
+func (a *App) newAsk() int {
+	a.asked++
+	a.getting = 0
+	if a.stop != nil {
+		a.stop()
+		a.stop = nil
+	}
+	return a.asked
+}
+
+func (a *App) startReview() {
+	a.started = true
+	a.welcome = &document{empty: "Choose a pull request, and press Enter"}
+	a.open(a.welcome)
+	a.setTab(tabCompare)
+	a.readPulls()
+}
+
+// readPulls reads the list, and then a new version of the open pull request.
+func (a *App) readPulls() {
+	if a.pulling {
+		a.pullAgain = true
+		return
+	}
+	a.pulling = true
+	a.overNet(func() {
+		if m, err := a.hub.Waiting(a.net); err == nil { // the list is useful without it
+			a.post(func() { a.waits = m })
+		}
+	})
+	a.overNet(func() {
+		ps, more, err := a.hub.List(a.net)
+		a.post(func() {
+			first := !a.answered
+			a.answered = true
+			if err != nil {
+				if len(a.pulls) == 0 { // the sidebar can be too narrow for the reason
+					a.listErr, a.welcome.empty = err.Error(), err.Error()
+					a.notPulled(err.Error())
+				} else {
+					a.notPulled("The pull requests are not refreshed: " + err.Error())
+				}
+				return
+			}
+			a.swapPulls(ps, more)
+			if a.cmpDoc == nil {
+				if a.pulled() && !first {
+					a.saidFresh()
+				}
+				return
+			}
+			a.renewPull()
+		})
+	})
+}
+
+// pulled ends a refresh of the pull requests. It is false if there is more to
+// do: r was pressed again, a pull request was opened meanwhile in an older
+// version, or a newer version waits although its pull request is on the screen.
+func (a *App) pulled() bool {
+	a.pulling = false
+	switch {
+	case a.pullAgain:
+		a.pullAgain = false
+		a.readPulls()
+	case a.behind:
+		a.renewPull()
+	case a.fresh != nil && a.doc == a.cmpDoc:
+		a.swapPull(a.fresh)
+	}
+	return !a.pulling
+}
+
+// notPulled ends a refresh with a message. If r was pressed again, what comes
+// of that counts instead.
+func (a *App) notPulled(s string) {
+	if !a.pullAgain {
+		a.warn(s)
+	}
+	a.pulled()
+}
+
+// warn shows a failure that the end of a refresh must not hide.
+func (a *App) warn(s string) {
+	a.msg, a.noted = s, a.refreshing
+}
+
+// saidFresh reports success, unless something else needs to be read.
+func (a *App) saidFresh() {
+	if a.msg == "" || strings.HasPrefix(a.msg, "Refresh") {
+		a.msg = "Refreshed, with the pull requests"
+	}
+}
+
+// swapPulls puts in a new list and keeps the highlight on its pull request.
+func (a *App) swapPulls(ps []github.Pull, more bool) {
+	t := tabCompare
+	n := 0
+	if a.sel[t] < len(a.pulls) {
+		n = a.pulls[a.sel[t]].Number
+	}
+	shift := a.sel[t] - a.from[t]
+	rows := max(1, (a.body()-1)/2) // another tab may be on the screen
+	a.pulls, a.more, a.listErr = ps, more, ""
+	a.welcome.empty = "Choose a pull request, and press Enter"
+	if len(ps) == 0 {
+		a.welcome.empty = "There are no open pull requests"
+	}
+	if i := slices.IndexFunc(ps, func(p github.Pull) bool { return p.Number == n }); i >= 0 {
+		a.sel[t] = i
+		if a.from[t] > 0 || i >= rows { // from the top, new ones stay visible
+			a.from[t] = max(0, i-shift)
+		}
+	}
+	a.sel[t] = max(0, min(a.sel[t], len(ps)-1))
+	n = len(ps)
+	if more {
+		n++
+	}
+	a.from[t] = max(0, min(a.from[t], n-rows))
+}
+
+// renewPull reads the open pull request again if it has changed.
+func (a *App) renewPull() {
+	a.pulling, a.behind = true, false
+	old := *a.cmpDoc.pull
+	i := slices.IndexFunc(a.pulls, func(p github.Pull) bool { return p.Number == old.Number })
+	var p github.Pull
+	if i >= 0 {
+		p = a.pulls[i]
+	}
+	a.overNet(func() {
+		state := "open"
+		var err error
+		if i < 0 { // closed, or no longer among the newest
+			p, state, err = a.hub.One(a.net, old.URL)
+		}
+		var c *git.Comparison
+		if err == nil && state == "open" && p != old {
+			c, err = a.readPull(a.net, p)
+		}
+		a.post(func() {
+			switch {
+			case a.cmpDoc.pull.Number != old.Number: // another one was opened meanwhile
+				if a.pulled() {
+					a.saidFresh()
+				}
+			case err != nil:
+				a.notPulled("The pull request is not refreshed: " + err.Error())
+			case state != "open":
+				a.notPulled("This pull request has been " + state)
+			case c == nil:
+				a.fresh = nil // GitHub may be back at the version that is open
+				if a.pulled() {
+					a.saidFresh()
+				}
+			default:
+				a.swapPull(pullDoc(p, c))
+			}
+		})
+	})
+}
+
+// swapPull shows a new version of the open pull request, at the same line. If
+// something else is on the screen, it waits until the reader returns.
+func (a *App) swapPull(next *document) {
+	old := a.cmpDoc
+	a.pulling, a.fresh = true, nil
+	a.swap(&swap{old: old, next: next,
+		install: func() { a.cmp, a.cmpDoc = next.compare, next },
+		left: func() {
+			if a.cmpDoc == old {
+				a.fresh = next
+			}
+		},
+		done: func() {
+			if a.pulled() {
+				a.saidFresh()
+			}
+		},
+	}, 0)
+}
+
+// readPull fetches the commits of a pull request, and lists its files. The
+// comparison is with the common ancestor, as on GitHub.
+func (a *App) readPull(ctx context.Context, p github.Pull) (*git.Comparison, error) {
+	if !a.repo.Has(p.BaseID, p.HeadID) {
+		remote, err := a.repo.RemoteFor(p.Project(), func(s string) string { return a.hub.Name(ctx, s) })
+		if err != nil {
+			return nil, err
+		}
+		if err := a.repo.Fetch(ctx, remote, p.BaseID, p.HeadID); err != nil {
+			return nil, err
+		}
+	}
+	c, err := a.repo.Resolve(git.Question{Dir: a.repo.Top, Revisions: []string{p.BaseID + "..." + p.HeadID}})
+	if err != nil {
+		if strings.Contains(err.Error(), "no common ancestor") {
+			err = errors.New("the pull request and its target have no common ancestor")
+			if a.repo.Shallow() {
+				err = errors.New("this shallow clone lacks the commits before the pull request. git fetch --unshallow gets them")
+			}
+		}
+		return nil, err
+	}
+	return c, a.repo.Compare(c)
+}
+
+// openPull fetches a pull request and shows it.
+func (a *App) openPull(p github.Pull) {
+	if a.cmpDoc != nil && a.cmpDoc.pull.Number == p.Number {
+		a.backToCompare()
+		return
+	}
+	if a.getting == p.Number {
+		return
+	}
+	asked := a.newAsk()
+	ctx, stop := context.WithCancel(a.net)
+	a.opening, a.getting, a.stop = true, p.Number, stop
+	a.overNet(func() {
+		defer stop()
+		c, err := a.readPull(ctx, p)
+		var show func()
+		show = func() {
+			if asked != a.asked {
+				return
+			}
+			a.opening = false
+			if a.searching { // the rest of the word must not become commands
+				a.late = show
+				return
+			}
+			a.getting = 0
+			if err != nil {
+				a.warn(err.Error())
+				return
+			}
+			d := pullDoc(p, c)
+			a.cmp, a.cmpDoc, a.fresh = c, d, nil
+			a.open(d)
+			// The list may have been read again since the fetch began.
+			a.behind = !slices.Contains(a.pulls, p)
+			if a.behind && !a.pulling {
+				a.renewPull()
+			}
+		}
+		a.post(show)
+	})
+}
+
+func pullDoc(p github.Pull, c *git.Comparison) *document {
+	d := &document{title: "#" + strconv.Itoa(p.Number), compare: c, pull: &p}
+	head := "pull request #" + strconv.Itoa(p.Number) + "\nAuthor: " + p.Author +
+		"\nDate:   " + p.Created.Local().Format("Mon 2 Jan 2006, 15:04") + " (" + age(p.Created) + ")" +
+		"\nInto:   " + p.Base + " from " + p.Head + "\n" + p.URL + "\n"
+	if p.Draft {
+		head += "This is a draft.\n"
+	}
+	if len(c.Files) == 0 {
+		head += "This pull request changes no files.\n"
+	}
+	body := strings.TrimSpace(p.Body)
+	if body == "" {
+		body = "It has no description."
+	}
+	m := &file{File: &doc.File{}, message: true, loaded: true, meta: strings.Count(head, "\n")}
+	m.text = doc.Plain(head + "\n" + p.Title + "\n\n" + body + "\n\n")
+	d.files = []*file{m}
+	for _, f := range c.Files {
+		d.files = append(d.files, newFile(f))
+	}
+	return d
+}
+
+// age is a rough span of time in git's words.
+func age(t time.Time) string {
+	d := time.Since(t)
+	day := 24 * time.Hour
+	for _, u := range []struct {
+		from, unit time.Duration
+		name       string
+	}{
+		{2 * 365 * day, 365 * day, "year"}, {60 * day, 30 * day, "month"}, {14 * day, 7 * day, "week"},
+		{2 * day, day, "day"}, {2 * time.Hour, time.Hour, "hour"}, {2 * time.Minute, time.Minute, "minute"},
+	} {
+		if d >= u.from {
+			return plural(int(d/u.unit), u.name, u.name+"s") + " ago"
+		}
+	}
+	return plural(max(0, int(d/time.Second)), "second", "seconds") + " ago"
+}
+
+func (a *App) drawPulls(f *Frame, y, w int) {
+	if len(a.pulls) == 0 {
+		s := "No open pull requests"
+		if a.listErr != "" {
+			s = a.listErr
+		} else if !a.answered {
+			s = "Asking GitHub"
+		}
+		f.text(1, y, w, s, stMuted)
+		return
+	}
+	t := tabCompare
+	for i := 0; i < a.sideRows() && a.from[t]+i < a.sideLen(); i++ {
+		k := a.from[t] + i
+		if k == len(a.pulls) {
+			f.text(1, y+2*i, w, "Only the newest "+strconv.Itoa(github.Most)+" are listed", stMuted)
+			break
+		}
+		p := &a.pulls[k]
+		e := entry{title: p.Title, author: p.Author, age: age(p.Created), id: "#" + strconv.Itoa(p.Number)}
+		e.open = a.doc.pull != nil && a.doc.pull.Number == p.Number
+		if p.Draft {
+			e.tags = append(e.tags, "draft")
+		}
+		if a.waits[p.Number] {
+			e.tags = append(e.tags, "review")
+		}
+		a.drawEntry(f, y+2*i, w, k == a.sel[t], e)
+	}
+}

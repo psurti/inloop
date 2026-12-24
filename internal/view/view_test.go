@@ -698,7 +698,7 @@ func TestMouse(t *testing.T) {
 // Whatever the user does, the current line stays on the screen, and changes of
 // view leave it on its row unless the start or end of the content is near.
 func TestAnything(t *testing.T) {
-	for seed := range int64(4) {
+	for seed := range int64(5) {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) { anything(t, seed) })
 	}
 }
@@ -745,7 +745,18 @@ func anything(t *testing.T, seed int64) {
 	change()
 	g.Commit("two")
 	change()
-	d := start(t, g.Dir, 160, 30, [][]string{nil, {"HEAD~1"}, {"HEAD~1..HEAD"}, {"HEAD~1"}}[seed]...)
+	var d *driver
+	if seed < 4 {
+		d = start(t, g.Dir, 160, 30, [][]string{nil, {"HEAD~1"}, {"HEAD~1..HEAD"}, {"HEAD~1"}}[seed]...)
+	} else { // the pull requests are commits that the repository already has
+		h := testrepo.NewHub(t)
+		h.Write("x", "x\n")
+		h.Commit("one")
+		two, one := h.Pull(2, "Two \u65e5\u672c", g.Git("rev-parse", "HEAD")), h.Pull(1, "One", g.Git("rev-parse", "HEAD~1"))
+		two["baseRefOid"], one["baseRefOid"] = one["headRefOid"], one["headRefOid"]
+		h.List(two, one)
+		d = review(t, g.Dir, 160, 30)
+	}
 	if seed%2 == 1 {
 		d.SetCell(page.Cell{W: 18, H: 34})
 	}

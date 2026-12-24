@@ -76,6 +76,10 @@ func (a *App) copyLines() {
 func (a *App) copyName() {
 	f, _, _ := a.row(a.cur)
 	if f.message {
+		if p := a.doc.pull; p != nil {
+			a.copy(p.URL, "Copied the pull request's address")
+			return
+		}
 		a.copy(a.doc.commit.ID, "Copied the commit identifier")
 		return
 	}

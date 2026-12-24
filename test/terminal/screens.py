@@ -1,7 +1,7 @@
 """Compares the screen that zm means to draw with what a terminal shows.
 usage: go build -tags zmdebug -o zm-debug . && python3 test/terminal/screens.py REPOSITORY...
 """
-import random,sys
+import json,random,subprocess,sys
 from zm import *
 random.seed(7); tot=bad=0
 keys=['\x0e']*3+['\x16','\x1b[B','\x10','\x1b[5~','n','n','p',']','[','f','s','b','\r','e','E','c','\x1b[H','\x1b[F','\x1b[<65;60;10M','\x1b[<64;60;10M','\x1b[<0;60;12M\x1b[<0;60;12m','\x1b[<0;30;8M\x1b[<0;30;8m','/line\r','\x07','?','2','1','3','\r','}','{','m','r','t','v','v','\x1bv','\x1b>','\t','\x1b[<0;38;9M\x1b[<32;55;9M\x1b[<0;55;9m']
@@ -17,4 +17,32 @@ for repo in sys.argv[1:]:
         if b: n+=1; first=first or (i,repr(log[-3:]),b[:2])
       bad+=n; r.key('\x07\x07\x07q'); e=r.end()
       if n or e or not ok or r.vt.un: print(os.path.basename(repo),apple,w,h,'ready',ok,'wrong',n,'exit',e,r.vt.un,first)
+
+# zm review, with a stand-in for gh. ssh tries to ask for a password through the terminal.
+T=tempfile.mkdtemp(); B=T+'/bin'; R=T+'/repo'; os.mkdir(B); ASK='PASSWORD-PROMPT'
+def tool(name,text): open(B+'/'+name,'w').write('#!/bin/sh\n'+text); os.chmod(B+'/'+name,0o755)
+E=dict(os.environ,GIT_CONFIG_GLOBAL='/dev/null',GIT_CONFIG_SYSTEM='/dev/null',**{f'GIT_{a}_{b}':'t@t' for a in ('AUTHOR','COMMITTER') for b in ('NAME','EMAIL')})
+def git(*a): return subprocess.run(['git','-C',R,*a],env=E,check=True,capture_output=True,text=True).stdout.strip()
+os.mkdir(R); git('init','-q','-b','main'); ids=[]
+for i in range(3):
+    open(R+'/a.go','w').write(''.join(f'line {k}\n' if k%(9-i) else f'// version {i}\n' for k in range(90))); git('add','.'); git('commit','-qm',f'number {i}'); ids.append(git('rev-parse','HEAD'))
+git('remote','add','origin','git@github.com:acme/app.git')
+def pr(n,title,base,head): return dict(number=n,title=title,author={'login':'octocat'},body='Words \u65e5\u672c\r\nand more',url=f'https://github.com/acme/app/pull/{n}',baseRefName='main',headRefName='topic',baseRefOid=base,headRefOid=head,isDraft=n==2,createdAt='2026-12-01T10:00:00Z')
+json.dump([pr(3,'Not here yet',ids[0],'1'*40),pr(2,'Wide \u65e5\u672c title',ids[1],ids[2]),pr(1,'First',ids[0],ids[1])],open(T+'/list','w'))
+tool('gh',f'case "$*" in *review-requested*) echo \'[{{"number":1}}]\';; *) cat {T}/list;; esac\n')
+tool('ssh',f'if (: </dev/tty) 2>/dev/null; then echo {ASK} >/dev/tty; read x </dev/tty; fi\necho "git@github.com: Permission denied (publickey)." >&2\nexit 255\n')
+for apple in (True,False):
+  for w,h in ((120,30),(200,50)):
+    r=Z(R,w,h,apple,env=dict(PATH=B+':'+os.environ['PATH'],GIT_SSH_COMMAND=B+'/ssh',GIT_CONFIG_GLOBAL='/dev/null'),args=('review',)); wrong=[]
+    def see(what):
+        global tot
+        b=r.check(); tot+=1
+        if b or r.row(what)<0 or r.row(ASK)>=0 or ASK.encode() in r.raw: wrong.append((what,b[:2]))
+    if not r.ready(): wrong.append('not ready')
+    r.read(.5); see('Not here yet'); see('review')
+    r.key('\r',1); see('Permission denied')
+    r.key('3'); r.key('\x0e'); r.key('\r',1); see('This is a draft')
+    r.key(']',.4); see('version 2'); r.key('1'); r.key('\r',.4); r.key('3',.4); see('version 2'); r.key('3',.3); see('First')
+    r.key('\x07\x07q'); e=r.end(); bad+=len(wrong)
+    if wrong or e: print('review',apple,w,h,'wrong',wrong,'exit',e); bad+=bool(e)
 print('screens',tot,'wrong',bad)

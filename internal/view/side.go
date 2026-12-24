@@ -89,9 +89,9 @@ func (a *App) setSideW(w int) {
 	}
 }
 
-// Entries of the history take two rows.
+// Entries of the history and pull requests take two rows.
 func (a *App) sideH() int {
-	if a.tab == tabHistory {
+	if a.tab == tabHistory || a.inPulls() {
 		return 2
 	}
 	return 1
@@ -101,6 +101,12 @@ func (a *App) sideRows() int { return max(1, (a.body()-1)/a.sideH()) }
 func (a *App) sideLen() int {
 	if a.tab == tabHistory {
 		return len(a.entries)
+	}
+	if a.inPulls() {
+		if a.more { // a last row says so
+			return len(a.pulls) + 1
+		}
+		return len(a.pulls)
 	}
 	return len(a.items())
 }
@@ -118,7 +124,7 @@ func (a *App) showSide(on, focus bool) {
 // tabAt gives the first column of each tab, and the end.
 func (a *App) tabAt() []int {
 	w, n := a.sideW()-1, 2
-	if a.cmp != nil {
+	if a.cmp != nil || a.hub != nil {
 		n = 3
 	}
 	var at []int
@@ -196,6 +202,8 @@ func (a *App) sideKey(k string) bool {
 	case "Y":
 		if a.tab == tabHistory && a.sel[2] < len(a.entries) {
 			a.copy(a.entries[a.sel[2]].ID, "Copied the commit identifier")
+		} else if a.inPulls() && a.sel[3] < len(a.pulls) {
+			a.copy(a.pulls[a.sel[3]].URL, "Copied the pull request's address")
 		} else if f := a.chosen(); f != nil {
 			a.copy(f.Path, "Copied the path")
 		}
@@ -203,6 +211,9 @@ func (a *App) sideKey(k string) bool {
 		f := a.chosen()
 		if f == nil {
 			a.msg = "Open the commit first"
+			if a.inPulls() {
+				a.msg = "Open the pull request first"
+			}
 			return true
 		}
 		a.choose(a.sel[a.tab])
@@ -215,6 +226,9 @@ func (a *App) sideKey(k string) bool {
 
 // chosen is the highlighted file, in a tab that lists files.
 func (a *App) chosen() *file {
+	if a.inPulls() {
+		return nil
+	}
 	if it := a.items(); a.tab != tabHistory && a.sel[a.tab] < len(it) && it[a.sel[a.tab]].file >= 0 {
 		return a.listed().files[it[a.sel[a.tab]].file]
 	}
@@ -223,6 +237,16 @@ func (a *App) chosen() *file {
 
 func (a *App) choose(i int) {
 	if i < 0 || i >= a.sideLen() {
+		return
+	}
+	if a.inPulls() {
+		if i < len(a.pulls) {
+			a.sel[a.tab] = i
+			a.leaveSide()
+			a.closeSearch()
+			a.pick = nil
+			a.openPull(a.pulls[i])
+		}
 		return
 	}
 	if a.tab != tabHistory {
@@ -235,7 +259,7 @@ func (a *App) choose(i int) {
 		a.closeSearch()
 		a.pick = nil
 		if a.tab == tabCompare {
-			a.showCompare()
+			a.backToCompare()
 		} else {
 			a.showChanges()
 		}

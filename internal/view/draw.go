@@ -114,7 +114,9 @@ func (a *App) drawBottom(f *Frame) {
 	case a.msg != "":
 		msg = a.msg
 	case a.opening:
-		if msg = "Opening the commit"; a.cmpAsked == a.asked && a.cmpDoc == nil && a.cmp != nil {
+		if msg = "Opening the commit"; a.getting != 0 {
+			msg = fmt.Sprintf("Fetching pull request #%d", a.getting)
+		} else if a.cmpAsked == a.asked && a.cmpDoc == nil && a.cmp != nil {
 			msg = "Reading the comparison"
 		}
 	case a.pick != nil:
@@ -601,7 +603,13 @@ func (a *App) drawSide(f *Frame) {
 		f.put(w-1, y, "\u2502", 1, false, line)
 	}
 	at := a.tabAt()
-	for i, name := range []string{"1 Changes", "2 History", "3 Compare"}[:len(at)-1] {
+	third := "3 Compare"
+	if a.hub != nil {
+		if third = "3 Pull Requests"; len(third)+1 > w-1-at[2] {
+			third = "3 PRs"
+		}
+	}
+	for i, name := range []string{"1 Changes", "2 History", third}[:len(at)-1] {
 		st := stMuted
 		if a.tab == i+1 {
 			st = Style{FG: fgText, BG: bgSel, Bold: true, Mark: Current}
@@ -612,13 +620,15 @@ func (a *App) drawSide(f *Frame) {
 	}
 	if a.tab == tabHistory {
 		a.drawHistory(f, y0+1, w-1)
+	} else if a.inPulls() {
+		a.drawPulls(f, y0+1, w-1)
 	} else {
 		a.drawFiles(f, y0+1, w-1)
 	}
 }
 
-// entry gives the two styles of a sidebar entry.
-func (a *App) entry(chosen bool) (Style, Style) {
+// entryLook gives the two styles of a sidebar entry.
+func (a *App) entryLook(chosen bool) (Style, Style) {
 	s, m := stPanel, stMuted
 	if chosen {
 		s.BG = bgCurPanel
@@ -654,7 +664,7 @@ func (a *App) drawFiles(f *Frame, y, w int) {
 			continue
 		}
 		d := l.files[it[k].file]
-		s, m := a.entry(k == a.sel[t])
+		s, m := a.entryLook(k == a.sel[t])
 		f.fill(0, y+i, w, s)
 		add, del := counts(d)
 		c := strings.TrimSpace(add + " " + del)
@@ -699,25 +709,43 @@ func (a *App) drawHistory(f *Frame, y, w int) {
 	for i := 0; i < a.sideRows() && a.from[2]+i < len(a.entries); i++ {
 		k, at := a.from[2]+i, y+2*i
 		e := a.entries[k]
-		s, m := a.entry(k == a.sel[2])
-		f.fill(0, at, w, s)
-		f.fill(0, at+1, w, s)
-		if e.ID == open {
-			s.FG, s.Bold = fgAccent, true
-		}
-		f.text(1, at, w, e.Title, s)
-		// A long author name is cut before the age or identifier.
-		rest := e.Age + " \u00b7 " + e.Short
-		if utf8.RuneCountInString(rest) > w-8 {
-			rest = shortAge.Replace(e.Age) + " \u00b7 " + e.Short
-		}
-		x := 1
-		if room := w - utf8.RuneCountInString(rest) - 3; room > 3 {
-			x = f.text(1, at+1, room, e.Author, m)
-			x = f.text(x, at+1, w, " \u00b7 ", m)
-		}
-		f.text(x, at+1, w, rest, m)
+		a.drawEntry(f, at, w, k == a.sel[2], entry{title: e.Title, author: e.Author, age: e.Age, id: e.Short, open: e.ID == open})
 	}
+}
+
+// entry is a commit or a pull request in the sidebar.
+type entry struct {
+	title, author, age, id string
+	open                   bool
+	tags                   []string
+}
+
+func (a *App) drawEntry(f *Frame, at, w int, chosen bool, e entry) {
+	s, m := a.entryLook(chosen)
+	f.fill(0, at, w, s)
+	f.fill(0, at+1, w, s)
+	end := w
+	if len(e.tags) > 0 {
+		t, st := strings.Join(e.tags, " "), m
+		st.FG = fgWarn
+		end = w - len(t) - 2
+		f.text(end+1, at, w, t, st)
+	}
+	if e.open {
+		s.FG, s.Bold = fgAccent, true
+	}
+	f.text(1, at, end, e.title, s)
+	// A long author name is cut before the age or identifier.
+	rest := e.age + " \u00b7 " + e.id
+	if utf8.RuneCountInString(rest) > w-8 {
+		rest = shortAge.Replace(e.age) + " \u00b7 " + e.id
+	}
+	x := 1
+	if room := w - utf8.RuneCountInString(rest) - 3; room > 3 {
+		x = f.text(1, at+1, room, e.author, m)
+		x = f.text(x, at+1, w, " \u00b7 ", m)
+	}
+	f.text(x, at+1, w, rest, m)
 }
 
 type help struct{ keys, what string }
@@ -730,8 +758,12 @@ func (a *App) helpLines() []help {
 		{"Ctrl+N Ctrl+P, arrows", "down, up"}, {"Ctrl+V  Esc v, Page keys", "page down, up"},
 		{"Esc <  Esc >, Home End", "start, end"},
 	}
+	third := "the comparison of zm -r"
+	if a.hub != nil {
+		third = "the open pull request, or the list"
+	}
 	both := []help{
-		{"1  2", "Changes, History"}, {"3", "the comparison of zm -r"}, {"b", "show or hide the sidebar"},
+		{"1  2", "Changes, History"}, {"3", third}, {"b", "show or hide the sidebar"},
 		{"{  }, or drag its edge", "narrower, wider sidebar"}, {"Tab", "between sidebar and diff"},
 		{"/  Ctrl+S  Ctrl+R", "search; again for next, previous"},
 		{"f", "changed lines or full files"}, {"s", "side by side or unified; on a page, one or two"},
@@ -744,6 +776,9 @@ func (a *App) helpLines() []help {
 		own := []help{{"Enter", "open the entry"}, {"o  Esc Enter", "open the file in your editor"}, {"Y", "copy the path or commit identifier"}}
 		if a.tab == tabHistory {
 			own = []help{{"Enter", "open the commit"}, {"Y", "copy the commit identifier"}}
+		}
+		if a.inPulls() {
+			own = []help{{"Enter", "open the pull request"}, {"Y", "copy its address"}, {"\"review\"", "marks one that waits for your review"}}
 		}
 		return append(append(move, own...), both...)
 	}

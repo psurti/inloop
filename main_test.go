@@ -2,6 +2,8 @@ package main
 
 import (
 	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -44,9 +46,19 @@ func TestMistakes(t *testing.T) {
 	g.Write("a", "1\n")
 	g.Commit("one")
 	t.Chdir(g.Dir)
+	// Only git can be found, so that a plain review ends here too.
+	p, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\nexec '"+p+"' \"$@\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
 	args, out := os.Args, os.Stderr
 	defer func() { os.Args, os.Stderr = args, out }()
-	for _, in := range []string{"-r", "-r nosuch", "-r a", "-r HEAD HEAD HEAD", "-r HEAD:a", "-r HEAD -- ../x", "HEAD", "-x"} {
+	for _, in := range []string{"-r", "-r nosuch", "-r a", "-r HEAD HEAD HEAD", "-r HEAD:a", "-r HEAD -- ../x", "HEAD", "-x", "review x", "review -r HEAD", "review"} {
 		f, err := os.CreateTemp(t.TempDir(), "")
 		if err != nil {
 			t.Fatal(err)
@@ -54,7 +66,7 @@ func TestMistakes(t *testing.T) {
 		os.Args, os.Stderr = append([]string{"zm"}, strings.Fields(in)...), f
 		n := run()
 		b, _ := os.ReadFile(f.Name())
-		if n != 2 || strings.HasPrefix(in, "-r") && strings.Count(string(b), "\n") != 1 || !strings.HasPrefix(string(b), "zm") {
+		if n != 2 || (strings.HasPrefix(in, "-r") || strings.HasPrefix(in, "review")) && strings.Count(string(b), "\n") != 1 || !strings.HasPrefix(string(b), "zm") {
 			t.Errorf("%s: status %d, %s", in, n, b)
 		}
 	}

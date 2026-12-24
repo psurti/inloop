@@ -37,6 +37,10 @@ func (a *App) closeSearch() {
 	}
 	a.searching, a.query = false, ""
 	a.searchN++
+	if a.late != nil {
+		a.post(a.late)
+		a.late = nil
+	}
 }
 
 func (a *App) cancelSearch() {

@@ -94,6 +94,10 @@ func (a *App) resolveFile(path, note string) {
 		return
 	}
 	a.closeSearch()
+	if a.getting != 0 { // a pull request on its way must not open behind the conflict
+		a.newAsk()
+		a.opening = false
+	}
 	a.busy = "Opening the conflict"
 	a.background(func() {
 		f, err := resolve.Open(a.repo, st, path)

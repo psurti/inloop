@@ -3,6 +3,7 @@
 package view
 
 import (
+	"context"
 	"runtime"
 	"slices"
 	"sort"
@@ -12,6 +13,7 @@ import (
 	"zm/internal/colour"
 	"zm/internal/doc"
 	"zm/internal/git"
+	"zm/internal/github"
 	"zm/internal/page"
 	"zm/internal/resolve"
 )
@@ -22,6 +24,7 @@ type document struct {
 	title   string
 	commit  *git.Commit     // nil for anything but a commit
 	compare *git.Comparison // nil for anything but a comparison
+	pull    *github.Pull    // the pull request that the comparison shows, or nil
 	files   []*file
 	empty   string // shown when there are no files
 }
@@ -39,7 +42,7 @@ type place struct {
 const (
 	tabChanges = 1
 	tabHistory = 2
-	tabCompare = 3 // only if zm was started with a comparison
+	tabCompare = 3 // the comparison, or the pull requests. Only if zm was started with either
 )
 
 // Edit asks for the user's editor. Line is 0 if it is not known.
@@ -64,6 +67,7 @@ type Hooks struct {
 	Helper     *page.Helper    // reads Markdown and draws diagrams
 	Support    string          // folder for backups and unsaved decisions
 	Compare    *git.Comparison // what to show first, or nil
+	Review     *github.Client  // reads the pull requests to list, or nil
 }
 
 type App struct {
@@ -104,6 +108,7 @@ type App struct {
 	sidebar
 	history
 	comparing
+	reviewing
 
 	mg    *merging // the conflict screen, if it is open
 	busy  string   // what the conflict screen waits for
@@ -131,6 +136,8 @@ func New(repo *git.Repo, engine colour.Engine, h Hooks) *App {
 	if a.cmp = h.Compare; a.cmp != nil {
 		a.tab = tabCompare
 	}
+	a.hub = h.Review
+	a.net, a.hangUp = context.WithCancel(context.Background())
 	a.changes = &document{empty: "Loading"}
 	a.paint = make(chan func(*colour.Colourer), 256)
 	for i := 0; i < max(1, runtime.GOMAXPROCS(0)-2); i++ {
@@ -149,6 +156,9 @@ func (a *App) Start() {
 	if a.cmp != nil {
 		a.startCompare()
 	}
+	if a.hub != nil {
+		a.startReview()
+	}
 	a.background(func() {
 		s, err := a.repo.Changes()
 		var ds []*resolve.Draft
@@ -159,7 +169,7 @@ func (a *App) Start() {
 		a.post(func() {
 			if err != nil {
 				a.changes.empty = "Could not be read"
-				if a.cmp != nil {
+				if a.cmp != nil || a.hub != nil {
 					a.msg = err.Error()
 					return
 				}
@@ -233,6 +243,9 @@ func commitDoc(c *git.Commit) *document {
 }
 
 func (d *document) subject() string {
+	if d.pull != nil {
+		return d.pull.Title
+	}
 	if d.commit == nil {
 		return ""
 	}
@@ -702,8 +715,7 @@ func (a *App) Ready() bool {
 
 // openCommit loads a commit and shows it.
 func (a *App) openCommit(id string) {
-	a.asked++
-	asked := a.asked
+	asked := a.newAsk()
 	a.started, a.opening = true, true
 	a.background(func() {
 		c, err := a.repo.Commit(id)
@@ -726,7 +738,7 @@ func (a *App) openCommit(id string) {
 
 // showChanges puts the uncommitted files in the main area.
 func (a *App) showChanges() {
-	a.asked++ // a commit that is still loading must not replace it
+	a.newAsk() // a commit that is still loading must not replace it
 	a.started, a.opening = true, false
 	if a.doc != a.changes {
 		a.open(a.changes)
@@ -743,8 +755,9 @@ func (a *App) refresh() {
 	a.refreshing = true
 	n := max(len(a.entries), logPage)
 	d, cmp := a.doc, a.cmp
-	comparing := d == a.cmpDoc && cmp != nil
-	a.outdated = cmp != nil
+	moves := cmp != nil && a.hub == nil // readPulls takes care of a pull request
+	comparing := d == a.cmpDoc && moves
+	a.outdated = moves
 	a.background(func() {
 		s, err := a.repo.Changes()
 		var es []git.Entry
@@ -789,11 +802,12 @@ func (a *App) refreshed(m string) {
 	if !a.noted || m != "Refreshed" {
 		a.msg = m
 	}
-	a.noted = false
-	if a.again {
+	if a.again { // what needs to be read stays until that one ends
 		a.again = false
 		a.refresh()
+		return
 	}
+	a.noted = false
 }
 
 // swap is a new version of the document on the screen.
@@ -801,6 +815,7 @@ type swap struct {
 	old, next *document
 	install   func()      // makes the new version the current one
 	left      func()      // instead, if the user has opened something else meanwhile
+	done      func()      // instead of the end of a refresh, or nil
 	to        map[int]int // old file to new file
 }
 
@@ -810,7 +825,7 @@ func (a *App) swap(w *swap, tries int) {
 	next := w.next
 	if a.doc != w.old {
 		w.left()
-		a.refreshed("Refreshed")
+		a.swapped(w)
 		return
 	}
 	var need []int
@@ -894,6 +909,14 @@ func (a *App) swap(w *swap, tries int) {
 	}
 	a.relayout(p, row)
 	a.count()
+	a.swapped(w)
+}
+
+func (a *App) swapped(w *swap) {
+	if w.done != nil {
+		w.done()
+		return
+	}
 	a.refreshed("Refreshed")
 }
 

@@ -16,6 +16,7 @@ import (
 	"zm/internal/colour"
 	"zm/internal/doc"
 	"zm/internal/git"
+	"zm/internal/github"
 	"zm/internal/page"
 	"zm/internal/term"
 	"zm/internal/view"
@@ -27,6 +28,7 @@ current folder. It changes a file only when you resolve its merge conflicts.
 usage: zm                                      uncommitted changes and history
        zm -r REVISION [-- PATH...]             a commit and the working files
        zm -r REVISION REVISION [-- PATH...]    two commits
+       zm review                               the open pull requests on GitHub
 
 -r takes the revisions that git diff takes:
 
@@ -34,6 +36,9 @@ usage: zm                                      uncommitted changes and history
   zm -r HEAD~2^!            that commit alone
   zm -r main feature        two branches. main..feature means the same
   zm -r main...feature      what feature changed since it left main
+
+zm review needs GitHub's command gh, and fetches the commits of each pull request
+that you open. It creates no branch, and sends nothing to GitHub.
 
 Press ? inside zm for its keys. Set NO_COLOR=1 to turn colour off.
 `
@@ -70,6 +75,7 @@ func run() int {
 		fmt.Fprintln(os.Stderr, "zm:", doc.Clean(err.Error()))
 		return 2
 	}
+	review := false
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "-r":
@@ -78,6 +84,11 @@ func run() int {
 				return wrong(err)
 			}
 			ask = &q
+		case "review":
+			if len(os.Args) > 2 {
+				return wrong(errors.New("review takes no other words"))
+			}
+			review = true
 		case "-h", "--help", "help":
 			fmt.Print(usage)
 			return 0
@@ -85,7 +96,7 @@ func run() int {
 			fmt.Println("zm", version())
 			return 0
 		}
-		if ask == nil {
+		if ask == nil && !review {
 			fmt.Fprintf(os.Stderr, "zm does not know %q\n\n%s", os.Args[1], usage)
 			return 2
 		}
@@ -111,6 +122,12 @@ func run() int {
 			return wrong(err)
 		}
 	}
+	var hub *github.Client
+	if review {
+		if hub, err = github.New(repo.Top); err != nil {
+			return wrong(err)
+		}
+	}
 	wake := make(chan struct{}, 1)
 	a := view.New(repo, loadEngine(), view.Hooks{
 		Wake: func() {
@@ -124,7 +141,9 @@ func run() int {
 		Helper:     page.NewHelper(ctx),
 		Support:    support(),
 		Compare:    cmp,
+		Review:     hub,
 	})
+	defer a.Close()
 	sig, err := term.Run(a, wake)
 	if err != nil {
 		return fail(err)

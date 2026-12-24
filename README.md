@@ -9,8 +9,11 @@ Created in [T3 Code](https://t3.codes).
 A quick look at git changes from the terminal, for macOS Terminal and iTerm2. It
 shows uncommitted changes and commits side by side or unified, as changed lines
 or full files, in Zed's layout and One Dark colours. It also resolves merge
-conflicts, one file at a time. That is the only thing with which it changes a
-repository. It never commits, continues or aborts.
+conflicts, one file at a time, and shows the pull requests of a project on GitHub.
+
+Only resolving conflicts changes your files. Opening a pull request adds its commits
+to `.git`, without a branch or tag. zm never commits, continues or aborts, and sends
+nothing to GitHub.
 
 ## Use
 
@@ -24,13 +27,18 @@ To compare commits, branches or tags, name them as for `git diff`:
     zm -r main feature           # two branches; main..feature means the same
     zm -r main...feature -- src  # what feature changed in src since it left main
 
+To read the open pull requests of a project on GitHub, with [gh](https://cli.github.com)
+installed and logged in:
+
+    zm review
+
 Press `?` for all keys. The main ones:
 
 | Keys | Action |
 | --- | --- |
 | `q` | Quit |
 | `1` `2` `b` | Changes, History, show or hide the sidebar |
-| `3` | Compare: the files of `zm -r`, and back to that comparison |
+| `3` | Compare: the files of `zm -r`, and back to that comparison. With `zm review`: the open pull request, and again for the list |
 | `n` `p`, `]` `[` | Next and previous change, next and previous file |
 | `f` | Changed lines or full files |
 | `v` | A Markdown file as a rendered page, or its diff |

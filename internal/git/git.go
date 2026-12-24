@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 )
 
 type Repo struct {
@@ -58,8 +59,18 @@ var safe = []string{
 func (r *Repo) command(args ...string) *exec.Cmd {
 	c := exec.CommandContext(r.ctx, "git", append(append([]string{}, safe...), args...)...)
 	c.Dir = r.Top
+	apart(c)
 	c.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C", "GIT_TERMINAL_PROMPT=0")
 	return c
+}
+
+// apart runs git without the user's terminal. In a clone that lacks files, git
+// fetches them by itself, and ssh must not ask for a password on the screen.
+func apart(c *exec.Cmd) {
+	c.SysProcAttr = nil // if the folder is gone, Go says so only without this
+	if _, err := os.Stat(c.Dir); err == nil {
+		c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	}
 }
 
 func (r *Repo) git(args ...string) ([]byte, error) { return r.gitIn("", args...) }
@@ -71,6 +82,7 @@ func (r *Repo) gitAt(dir, in string, args ...string) ([]byte, error) {
 	c := r.command(args...)
 	if dir != "" {
 		c.Dir = dir
+		apart(c)
 	}
 	var e bytes.Buffer
 	c.Stderr = &e

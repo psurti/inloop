@@ -125,8 +125,11 @@ func (a *App) common(k string) bool {
 	case "?":
 		a.help, a.helpTop = true, 0
 	case "r":
-		a.msg = "Refreshing"
+		a.msg, a.noted = "Refreshing", false
 		a.refresh()
+		if a.hub != nil {
+			a.readPulls()
+		}
 	case "1":
 		a.setTab(tabChanges)
 	case "2":
@@ -458,7 +461,7 @@ func (a *App) Mouse(x, y int, b string) {
 			a.setTab(tabChanges)
 		case x < at[2]:
 			a.setTab(tabHistory)
-		case a.W < wide: // the list covers the diff
+		case a.W < wide || a.hub != nil: // the list covers the diff, or leads to others
 			a.setTab(tabCompare)
 		default:
 			a.showCompare()

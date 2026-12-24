@@ -2,6 +2,7 @@
 package testrepo
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -96,4 +97,139 @@ func (r *Repo) Conflict(name, base, ours, theirs string) {
 	r.Write(name, ours)
 	r.Commit("ours")
 	r.Try("merge", "other")
+}
+
+// Hub is a stand-in for GitHub: a gh command that answers from files, and a
+// repository to fetch from.
+type Hub struct {
+	*Repo        // what the server holds
+	Mine   *Repo // the user's clone, with it as origin
+	folder string
+}
+
+const script = `#!/bin/sh
+d=%q
+echo "$*" >> "$d/asked"
+case "$*" in
+*review-requested*) f=waiting ;;
+"pr list"*) f=list ;;
+"pr view"*) f=one ;;
+"repo view"*) f=name ;;
+esac
+while [ -e "$d/$f.hang" ]; do sleep 0.02; done
+if [ -e "$d/$f.fail" ]; then cat "$d/$f.fail" >&2; exit "$(cat "$d/$f.status")"; fi
+cat "$d/$f"
+`
+
+const server = `#!/bin/sh
+d=%q
+echo x >> "$d/fetched"
+while [ -e "$d/fetch.hang" ]; do sleep 0.02; done
+exec git upload-pack "$@"
+`
+
+// NewHub puts the stand-in first in PATH. Its project is github.com/acme/app.
+func NewHub(t testing.TB) *Hub {
+	t.Helper()
+	h := &Hub{Repo: New(t), folder: t.TempDir()}
+	h.Mine = New(t)
+	h.Mine.Git("config", "url."+h.Dir+".insteadOf", "https://github.com/acme/app")
+	h.Mine.Git("remote", "add", "origin", "https://github.com/acme/app")
+	// No test may reach a real server.
+	t.Setenv("GIT_ALLOW_PROTOCOL", "file:ssh")
+	h.Mine.Git("config", "core.sshCommand", "false")
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "server"), fmt.Appendf(nil, server, h.folder), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	h.Mine.Git("config", "remote.origin.uploadpack", filepath.Join(bin, "server"))
+	if err := os.WriteFile(filepath.Join(bin, "gh"), fmt.Appendf(nil, script, h.folder), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	h.Answer("list", "[]")
+	h.Answer("waiting", "[]")
+	h.Answer("name", `{"url":"https://github.com/acme/app"}`)
+	return h
+}
+
+// Clone gives the user what is on the server's main branch now.
+func (h *Hub) Clone() {
+	h.T.Helper()
+	h.Mine.Git("fetch", "-q", "origin", "main")
+	h.Mine.Git("reset", "-q", "--hard", "FETCH_HEAD")
+	os.Remove(filepath.Join(h.folder, "fetched"))
+}
+
+func (h *Hub) put(name, text string) {
+	h.T.Helper()
+	if err := os.WriteFile(filepath.Join(h.folder, name), []byte(text), 0o644); err != nil {
+		h.T.Fatal(err)
+	}
+}
+
+// Answer sets what gh prints for "list", "waiting", "one" or "name".
+func (h *Hub) Answer(f, text string) {
+	h.T.Helper()
+	os.Remove(filepath.Join(h.folder, f+".fail"))
+	os.Remove(filepath.Join(h.folder, f+".hang"))
+	h.put(f, text)
+}
+
+// Fail makes gh refuse a question.
+func (h *Hub) Fail(f string, status int, text string) {
+	h.T.Helper()
+	h.put(f+".status", fmt.Sprint(status))
+	h.put(f+".fail", text)
+}
+
+// Hang makes gh not answer a question until Answer or Go. With "fetch", the
+// server keeps git waiting.
+func (h *Hub) Hang(f string) { h.put(f+".hang", "") }
+
+// Go ends Hang.
+func (h *Hub) Go(f string) { os.Remove(filepath.Join(h.folder, f+".hang")) }
+
+// Fetched counts the fetches from origin since Clone.
+func (h *Hub) Fetched() int {
+	b, _ := os.ReadFile(filepath.Join(h.folder, "fetched"))
+	return len(b) / 2
+}
+
+// Asked gives the questions so far, one on each line.
+func (h *Hub) Asked() string {
+	b, _ := os.ReadFile(filepath.Join(h.folder, "asked"))
+	return string(b)
+}
+
+// Pull describes a pull request from a commit into the server's main branch.
+func (h *Hub) Pull(n int, title, head string) map[string]any {
+	h.T.Helper()
+	return map[string]any{"number": n, "title": title, "author": map[string]any{"login": "octocat"}, "body": "What it does\r\nand why",
+		"url": fmt.Sprint("https://github.com/acme/app/pull/", n), "baseRefName": "main", "headRefName": fmt.Sprint("topic-", n),
+		"baseRefOid": h.Git("rev-parse", "main"), "headRefOid": head, "isDraft": false, "createdAt": "2026-12-01T10:00:00Z", "state": "OPEN"}
+}
+
+// List makes gh answer with these pull requests.
+func (h *Hub) List(ps ...map[string]any) {
+	h.T.Helper()
+	b, err := json.Marshal(ps)
+	if err != nil {
+		h.T.Fatal(err)
+	}
+	h.Answer("list", string(b))
+}
+
+// Topic commits files on a branch that leaves the server's main, or adds to it.
+func (h *Hub) Topic(branch string, files map[string]string) string {
+	h.T.Helper()
+	if _, err := h.Try("checkout", "-q", branch); err != nil {
+		h.Git("checkout", "-q", "-b", branch, "main")
+	}
+	for name, text := range files {
+		h.Write(name, text)
+	}
+	id := h.Commit("work on " + branch)
+	h.Git("checkout", "-q", "main")
+	return id
 }

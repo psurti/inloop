@@ -37,7 +37,7 @@ func compareDoc(c *git.Comparison) *document {
 
 // startCompare reads the comparison that zm was started with.
 func (a *App) startCompare() {
-	a.asked++
+	a.newAsk()
 	a.cmpAsked, a.opening = a.asked, true
 	c := *a.cmp
 	a.background(func() {
@@ -56,15 +56,32 @@ func (a *App) startCompare() {
 	})
 }
 
-// showCompare returns to the comparison, at the line where the reader was.
+// showCompare is what 3 does. In a review it leads to the open pull request,
+// and from there to the list.
 func (a *App) showCompare() {
+	if a.hub != nil {
+		if a.getting != 0 { // it will open by itself
+			a.tab = tabCompare
+			a.leaveSide()
+			return
+		}
+		if a.cmpDoc == nil || a.tab == tabCompare && a.doc == a.cmpDoc {
+			a.setTab(tabCompare)
+			return
+		}
+	}
+	a.backToCompare()
+}
+
+// backToCompare returns to the comparison, at the line where the reader was.
+func (a *App) backToCompare() {
 	if a.cmp == nil {
 		a.msg = "There is no comparison. zm -r REVISION starts with one"
 		return
 	}
 	a.tab = tabCompare
 	a.leaveSide()
-	a.asked++ // a commit that is still loading must not replace it
+	a.newAsk() // a commit that is still loading must not replace it
 	if a.cmpDoc == nil {
 		a.cmpAsked, a.opening = a.asked, true
 		return
@@ -80,6 +97,9 @@ func (a *App) showCompare() {
 	if a.outdated {
 		a.msg = "Refreshing"
 		a.refresh()
+	}
+	if a.fresh != nil && !a.pulling {
+		a.swapPull(a.fresh)
 	}
 }
 

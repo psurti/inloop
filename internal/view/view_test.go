@@ -6,6 +6,7 @@ import (
 	"math/rand"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +19,11 @@ import (
 
 func TestMain(m *testing.M) {
 	page.Child()
+	// In a program with the race detector, each hidden copy sleeps a second at its end.
+	os.Setenv("GORACE", "atexit_sleep_ms=0 "+os.Getenv("GORACE"))
+	if race { // more only makes the detector's own work slower
+		runtime.GOMAXPROCS(min(4, runtime.GOMAXPROCS(0)))
+	}
 	os.Exit(m.Run())
 }
 
@@ -51,6 +57,7 @@ func start(t testing.TB, dir string, w, h int) *driver {
 		Helper:     page.NewHelper(context.Background()),
 		Support:    support(t),
 	})
+	t.Cleanup(func() { close(d.paint) }) // ends the goroutines that colour, which hold much memory
 	d.Resize(w, h)
 	d.Start()
 	d.settle()
@@ -58,6 +65,9 @@ func start(t testing.TB, dir string, w, h int) *driver {
 }
 
 func (d *driver) idle() bool {
+	if d.running.Load() > 0 { // first, because a task posts before it ends
+		return false
+	}
 	d.mu.Lock()
 	n := len(d.jobs)
 	d.mu.Unlock()
@@ -68,17 +78,11 @@ func (d *driver) idle() bool {
 func (d *driver) settle() {
 	d.t.Helper()
 	end := time.Now().Add(20 * time.Second)
-	for calm := 0; calm < 8; {
-		d.Run()
-		if d.idle() {
-			calm++
-		} else {
-			calm = 0
-		}
+	for d.Run(); !d.idle(); d.Run() {
 		if time.Now().After(end) {
 			d.t.Fatal("still busy after 20 seconds")
 		}
-		time.Sleep(3 * time.Millisecond)
+		time.Sleep(time.Millisecond / 2)
 	}
 }
 
@@ -509,9 +513,7 @@ func TestSidebar(t *testing.T) {
 
 func TestHighlightDoesNotOpen(t *testing.T) {
 	g := testrepo.New(t)
-	for i := range 450 {
-		g.Git("commit", "-q", "--allow-empty", "-m", fmt.Sprint("number ", i))
-	}
+	g.Commits(450)
 	d := start(t, g.Dir, 200, 40)
 	d.has("number 449")
 	d.press("2", "down", "down", "down")
@@ -730,7 +732,11 @@ func anything(t *testing.T, seed int64) {
 	}
 	keys := strings.Fields("ctrl+n ctrl+p ctrl+v pgup home end n p ] [ enter c e E f s b { } 1 2 tab t m y Y left right esc ctrl+g / ctrl+s ctrl+r n i f ? r o 1 enter down down up v v v v s")
 	kept, edges := 0, 0
-	for i := range 6000 {
+	steps := 6000
+	if race {
+		steps = 2500 // slow with the detector. "make test" does them all
+	}
+	for i := range steps {
 		if r.Intn(60) == 0 {
 			change()
 			if r.Intn(2) == 0 {

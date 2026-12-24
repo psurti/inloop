@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sort"
 	"sync"
+	"sync/atomic"
 
 	"zm/internal/colour"
 	"zm/internal/doc"
@@ -115,7 +116,8 @@ type App struct {
 
 	search
 	barMarks []bool
-	stale    bool // a background task changed what the layout depends on
+	stale    bool         // a background task changed what the layout depends on
+	running  atomic.Int32 // background tasks
 }
 
 func New(repo *git.Repo, engine colour.Engine, h Hooks) *App {
@@ -271,7 +273,9 @@ func (a *App) Run() {
 // background runs fn in a goroutine and brings a crash back to the loop, so
 // that the terminal can be restored first.
 func (a *App) background(fn func()) {
+	a.running.Add(1)
 	go func() {
+		defer a.running.Add(-1) // after everything is posted
 		defer func() {
 			if r := recover(); r != nil {
 				a.post(func() { panic(r) })

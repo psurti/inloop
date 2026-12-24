@@ -217,7 +217,7 @@ func TestPageRefresh(t *testing.T) {
 	g.Write("guide.md", "")
 	d.press("r")
 	d.has("This version has no text")
-	g.Write("guide.md", strings.Repeat("*a_ ", 100000)+"\n")
+	g.Write("guide.md", strings.Repeat("*a_ ", 50000)+"\n")
 	d.press("r")
 	d.has("could not be made", "[Diff] Page")
 	os.Remove(filepath.Join(g.Dir, "guide.md"))
@@ -236,7 +236,7 @@ func TestPageRefused(t *testing.T) {
 	g.Conflict("c.md", "a\n", "b\n", "c\n")
 	g.Write("b.md", "a\x00b")
 	os.Symlink("c.md", filepath.Join(g.Dir, "l.md"))
-	g.Write("s.md", "# Start\n\n"+strings.Repeat("*a_ ", 100000))
+	g.Write("s.md", "# Start\n\n"+strings.Repeat("*a_ ", 50000))
 	d := start(t, g.Dir, 120, 40)
 	for f, why := range map[string]string{"c.md": "conflicts", "b.md": "binary", "l.md": "symbolic link"} {
 		for i, x := range d.doc.files {

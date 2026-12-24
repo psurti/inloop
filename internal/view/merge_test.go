@@ -444,11 +444,15 @@ func TestMergeAnything(t *testing.T) {
 
 func TestLargeConflict(t *testing.T) {
 	g := testrepo.New(t)
+	lines := 90000
+	if race {
+		lines = 3000 // the detector makes everything slow, so only "make test" measures
+	}
 	mk := func(who string) string {
 		var b strings.Builder
-		for i := range 90000 {
+		for i := range lines {
 			fmt.Fprintf(&b, "\tline %d of a large file, which is long enough\n", i)
-			if i%900 == 0 {
+			if i%(lines/100) == 0 {
 				b.WriteString("\t" + who + "\n")
 			}
 		}
@@ -468,7 +472,7 @@ func TestLargeConflict(t *testing.T) {
 			worst = max(worst, time.Since(began))
 		}
 	}
-	t.Logf("%s, slowest key %v", "a file of 4 MB", worst)
+	t.Logf("%d lines, slowest key %v", lines, worst)
 	if !race && worst > 400*time.Millisecond {
 		t.Error("too slow")
 	}

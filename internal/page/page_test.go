@@ -16,6 +16,8 @@ import (
 
 func TestMain(m *testing.M) {
 	Child()
+	// In a program with the race detector, each hidden copy sleeps a second at its end.
+	os.Setenv("GORACE", "atexit_sleep_ms=0 "+os.Getenv("GORACE"))
 	os.Exit(m.Run())
 }
 

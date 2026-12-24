@@ -2,6 +2,7 @@
 package testrepo
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -66,6 +67,21 @@ func (r *Repo) Commit(msg string) string {
 	r.Git("add", "-A")
 	r.Git("commit", "-q", "--allow-empty", "-m", msg)
 	return r.Git("rev-parse", "HEAD")
+}
+
+// Commits adds many empty commits, "number 0" and so on, much faster than Commit.
+func (r *Repo) Commits(n int) {
+	r.T.Helper()
+	var b strings.Builder
+	for i := range n {
+		msg := fmt.Sprint("number ", i)
+		fmt.Fprintf(&b, "commit refs/heads/main\ncommitter Test Person <test@example.com> %d +0000\ndata %d\n%s\n", 1700000000+i, len(msg), msg)
+	}
+	c := exec.Command("git", "fast-import", "--quiet")
+	c.Dir, c.Stdin = r.Dir, strings.NewReader(b.String())
+	if out, err := c.CombinedOutput(); err != nil {
+		r.T.Fatalf("git fast-import: %v\n%s", err, out)
+	}
 }
 
 // Conflict leaves a merge stopped: the two branches change name differently.

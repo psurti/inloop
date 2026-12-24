@@ -9,7 +9,6 @@ import (
 
 	"zm/internal/colour"
 	"zm/internal/doc"
-	"zm/internal/git"
 	"zm/internal/page"
 )
 
@@ -403,7 +402,8 @@ func (a *App) pagesReady(i int) bool {
 
 // readNext reads the pages that a refresh needs for the screen, and then
 // returns to swap. It is false if there are none.
-func (a *App) readNext(s *git.State, next *document, to map[int]int, tries int) bool {
+func (a *App) readNext(w *swap, to map[int]int, tries int) bool {
+	next := w.next
 	if a.none() {
 		return false
 	}
@@ -449,7 +449,7 @@ func (a *App) readNext(s *git.State, next *document, to map[int]int, tries int) 
 					j.n.md.bad = j.err
 				}
 			}
-			a.swap(s, next, tries+1)
+			a.swap(w, tries+1)
 		})
 	})
 	return true

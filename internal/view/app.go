@@ -16,12 +16,14 @@ import (
 	"zm/internal/resolve"
 )
 
-// document is what the main area shows: one commit, or all uncommitted files.
+// document is what the main area shows: one commit, a comparison, or all
+// uncommitted files.
 type document struct {
-	title  string
-	commit *git.Commit // nil for uncommitted files
-	files  []*file
-	empty  string // shown when there are no files
+	title   string
+	commit  *git.Commit     // nil for anything but a commit
+	compare *git.Comparison // nil for anything but a comparison
+	files   []*file
+	empty   string // shown when there are no files
 }
 
 // place is a line that survives any change of layout.
@@ -37,6 +39,7 @@ type place struct {
 const (
 	tabChanges = 1
 	tabHistory = 2
+	tabCompare = 3 // only if zm was started with a comparison
 )
 
 // Edit asks for the user's editor. Line is 0 if it is not known.
@@ -58,8 +61,9 @@ type Hooks struct {
 	Wake       func()             // ask for another round of the loop
 	Copy       func(string) error // put text on the clipboard
 	SaveEngine func(colour.Engine)
-	Helper     *page.Helper // reads Markdown and draws diagrams
-	Support    string       // folder for backups and unsaved decisions
+	Helper     *page.Helper    // reads Markdown and draws diagrams
+	Support    string          // folder for backups and unsaved decisions
+	Compare    *git.Comparison // what to show first, or nil
 }
 
 type App struct {
@@ -99,6 +103,7 @@ type App struct {
 
 	sidebar
 	history
+	comparing
 
 	mg    *merging // the conflict screen, if it is open
 	busy  string   // what the conflict screen waits for
@@ -123,6 +128,9 @@ type App struct {
 func New(repo *git.Repo, engine colour.Engine, h Hooks) *App {
 	a := &App{repo: repo, engine: engine, hooks: h, side: 1, doc: &document{empty: "Loading"}, tops: []int{0}, helper: h.Helper, drawing: map[page.Want]bool{}}
 	a.sidebar = sidebar{tab: tabChanges, want: 38}
+	if a.cmp = h.Compare; a.cmp != nil {
+		a.tab = tabCompare
+	}
 	a.changes = &document{empty: "Loading"}
 	a.paint = make(chan func(*colour.Colourer), 256)
 	for i := 0; i < max(1, runtime.GOMAXPROCS(0)-2); i++ {
@@ -138,6 +146,9 @@ func New(repo *git.Repo, engine colour.Engine, h Hooks) *App {
 
 // Start reads the repository and opens the first screen it calls for.
 func (a *App) Start() {
+	if a.cmp != nil {
+		a.startCompare()
+	}
 	a.background(func() {
 		s, err := a.repo.Changes()
 		var ds []*resolve.Draft
@@ -147,16 +158,20 @@ func (a *App) Start() {
 		}
 		a.post(func() {
 			if err != nil {
+				a.changes.empty = "Could not be read"
+				if a.cmp != nil {
+					a.msg = err.Error()
+					return
+				}
 				a.started = true
 				a.doc.empty = err.Error()
-				a.changes.empty = "Could not be read"
 				return
 			}
 			a.state, a.stale = s, true
 			a.changes = changesDoc(s)
 			a.loadHistory() // so that it is there when the user presses 2
 			defer func() { a.offerDrafts(ds) }()
-			if a.started { // the user has already opened something
+			if a.started || a.cmp != nil { // the user has already opened something
 				return
 			}
 			a.started = true
@@ -287,7 +302,11 @@ func (a *App) background(fn func()) {
 
 // open shows a document from its start.
 func (a *App) open(d *document) {
-	if a.doc != d && a.doc != nil {
+	switch {
+	case a.doc == d || a.doc == nil:
+	case a.doc == a.cmpDoc:
+		a.keepCompare()
+	default:
 		a.doc.forget()
 	}
 	a.gen++
@@ -632,6 +651,9 @@ func (a *App) loader(d *document, ids []int) func() []git.Loaded {
 	if d.commit != nil {
 		base, id = d.commit.Base, d.commit.ID
 	}
+	if d.compare != nil {
+		base, id = d.compare.Base, d.compare.Commit
+	}
 	return func() []git.Loaded { return a.repo.Load(base, id, fs) }
 }
 
@@ -720,11 +742,21 @@ func (a *App) refresh() {
 	}
 	a.refreshing = true
 	n := max(len(a.entries), logPage)
+	d, cmp := a.doc, a.cmp
+	comparing := d == a.cmpDoc && cmp != nil
+	a.outdated = cmp != nil
 	a.background(func() {
 		s, err := a.repo.Changes()
 		var es []git.Entry
 		if err == nil && s.Head != "" {
 			es, err = a.repo.Log(s.Head, 0, n)
+		}
+		var c *git.Comparison
+		var cerr error
+		if comparing {
+			if c, cerr = a.repo.Resolve(cmp.Question); cerr == nil {
+				cerr = a.repo.Compare(c)
+			}
 		}
 		a.post(func() {
 			if err != nil {
@@ -732,13 +764,22 @@ func (a *App) refresh() {
 				return
 			}
 			a.swapHistory(s.Head, es)
-			next := changesDoc(s)
-			if a.doc != a.changes {
-				a.state, a.changes, a.stale = s, next, true
-				a.refreshed("Refreshed")
+			old, next := a.changes, changesDoc(s)
+			install := func() { a.state, a.changes, a.stale = s, next, true }
+			if a.doc == old {
+				a.swap(&swap{old: old, next: next, install: install, left: install}, 0)
 				return
 			}
-			a.swap(s, next, 0)
+			install()
+			switch {
+			case !comparing || a.doc != d:
+				a.refreshed("Refreshed")
+			case cerr != nil:
+				a.refreshed("The comparison is not refreshed: " + cerr.Error())
+			default:
+				next := compareDoc(c)
+				a.swap(&swap{old: d, next: next, install: func() { a.cmp, a.cmpDoc, a.outdated = c, next, false }, left: func() {}}, 0)
+			}
 		})
 	})
 }
@@ -755,19 +796,28 @@ func (a *App) refreshed(m string) {
 	}
 }
 
-// swap replaces the uncommitted files. It first loads the ones that will be
-// on the screen, and comes back if the user has moved on to others.
-func (a *App) swap(s *git.State, next *document, tries int) {
-	if a.doc != a.changes { // the user has opened a commit meanwhile
-		a.state, a.changes, a.stale = s, next, true
+// swap is a new version of the document on the screen.
+type swap struct {
+	old, next *document
+	install   func()      // makes the new version the current one
+	left      func()      // instead, if the user has opened something else meanwhile
+	to        map[int]int // old file to new file
+}
+
+// swap replaces a document. It first loads the files that will be on the
+// screen, and comes back if the user has moved on to others.
+func (a *App) swap(w *swap, tries int) {
+	next := w.next
+	if a.doc != w.old {
+		w.left()
 		a.refreshed("Refreshed")
 		return
 	}
 	var need []int
-	to := map[int]int{} // old file to new file
-	for i, f := range a.doc.files {
-		to[i] = counterpart(next.files, f)
+	if w.to == nil {
+		w.to = counterparts(w.old.files, next.files)
 	}
+	to := w.to
 	if !a.none() {
 		f0, f1 := a.visible()
 		cur, _, _ := a.locate(a.cur)
@@ -805,12 +855,12 @@ func (a *App) swap(s *git.State, next *document, tries int) {
 				for k, i := range need {
 					next.files[i].take(got[k])
 				}
-				a.swap(s, next, tries+1)
+				a.swap(w, tries+1)
 			})
 		})
 		return
 	}
-	if tries < 5 && a.readNext(s, next, to, tries) {
+	if tries < 5 && a.readNext(w, to, tries) {
 		return
 	}
 	p, row := a.mark(), a.cur-a.top
@@ -836,7 +886,8 @@ func (a *App) swap(s *git.State, next *document, tries int) {
 	a.gen++
 	a.loading, a.painting = 0, 0
 	a.pick = nil
-	a.state, a.changes, a.doc = s, next, next
+	w.install()
+	a.doc = next
 	a.lay = nil
 	if hadPlace {
 		p = follow(old, next, to, p)
@@ -848,13 +899,29 @@ func (a *App) swap(s *git.State, next *document, tries int) {
 
 func (f *file) same(g *file) bool { return f.Path == g.Path && f.Group == g.Group }
 
-// counterpart finds a file in the new list: the same entry, or the same path
-// in another group, as after staging it in the shell.
-func counterpart(fs []*file, f *file) int {
-	if i := slices.IndexFunc(fs, f.same); i >= 0 {
-		return i
+// counterparts finds each file in the new list: the same entry, or the same
+// path in another group, as after staging it in the shell. It is -1 for none.
+func counterparts(old, next []*file) map[int]int {
+	type entry struct {
+		path  string
+		group doc.Group
 	}
-	return slices.IndexFunc(fs, func(g *file) bool { return g.Path == f.Path })
+	same, path := map[entry]int{}, map[string]int{}
+	for i := len(next) - 1; i >= 0; i-- { // the first one wins
+		f := next[i]
+		same[entry{f.Path, f.Group}], path[f.Path] = i, i
+	}
+	to := make(map[int]int, len(old))
+	for i, f := range old {
+		k, ok := same[entry{f.Path, f.Group}]
+		if !ok {
+			if k, ok = path[f.Path]; !ok {
+				k = -1
+			}
+		}
+		to[i] = k
+	}
+	return to
 }
 
 // follow finds the reader's line after a refresh.

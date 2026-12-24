@@ -64,8 +64,14 @@ func (r *Repo) command(args ...string) *exec.Cmd {
 
 func (r *Repo) git(args ...string) ([]byte, error) { return r.gitIn("", args...) }
 
-func (r *Repo) gitIn(in string, args ...string) ([]byte, error) {
+func (r *Repo) gitIn(in string, args ...string) ([]byte, error) { return r.gitAt(r.Top, in, args...) }
+
+// gitAt runs git in a folder, for words that depend on where the user is.
+func (r *Repo) gitAt(dir, in string, args ...string) ([]byte, error) {
 	c := r.command(args...)
+	if dir != "" {
+		c.Dir = dir
+	}
 	var e bytes.Buffer
 	c.Stderr = &e
 	if in != "" {

@@ -114,7 +114,9 @@ func (a *App) drawBottom(f *Frame) {
 	case a.msg != "":
 		msg = a.msg
 	case a.opening:
-		msg = "Opening the commit"
+		if msg = "Opening the commit"; a.cmpAsked == a.asked && a.cmpDoc == nil && a.cmp != nil {
+			msg = "Reading the comparison"
+		}
 	case a.pick != nil:
 		from, to := a.picked()
 		msg = "Selecting " + plural(to-from+1, "row", "rows") + ". y copies, Ctrl+G stops"
@@ -598,16 +600,20 @@ func (a *App) drawSide(f *Frame) {
 		f.fill(0, y, w, stPanel)
 		f.put(w-1, y, "\u2502", 1, false, line)
 	}
-	tabs := [2]Style{stMuted, stMuted}
-	tabs[a.tab-1] = Style{FG: fgText, BG: bgSel, Bold: true, Mark: Current}
-	f.fill(0, y0, w/2, tabs[0])
-	f.text(0, y0, w/2, "  1 Changes", tabs[0])
-	f.fill(w/2, y0, w-1-w/2, tabs[1])
-	f.text(w/2, y0, w-1, "  2 History", tabs[1])
+	at := a.tabAt()
+	for i, name := range []string{"1 Changes", "2 History", "3 Compare"}[:len(at)-1] {
+		st := stMuted
+		if a.tab == i+1 {
+			st = Style{FG: fgText, BG: bgSel, Bold: true, Mark: Current}
+		}
+		n := at[i+1] - at[i]
+		f.fill(at[i], y0, n, st)
+		f.text(at[i]+max(0, min(2, n-len(name)-1)), y0, at[i+1], name, st)
+	}
 	if a.tab == tabHistory {
 		a.drawHistory(f, y0+1, w-1)
 	} else {
-		a.drawChanges(f, y0+1, w-1)
+		a.drawFiles(f, y0+1, w-1)
 	}
 }
 
@@ -624,30 +630,31 @@ func (a *App) entry(chosen bool) (Style, Style) {
 	return s, m
 }
 
-func (a *App) drawChanges(f *Frame, y, w int) {
-	it := a.items()
+// drawFiles lists the files of the Changes or the Compare tab.
+func (a *App) drawFiles(f *Frame, y, w int) {
+	it, t, l := a.items(), a.tab, a.listed()
 	if len(it) == 0 {
-		f.text(1, y, w, a.changes.empty, stMuted)
+		f.text(1, y, w, l.empty, stMuted)
 		return
 	}
-	if !a.sideFocus && a.doc == a.changes && !a.none() { // follow the reader
+	if !a.sideFocus && a.doc == l && !a.none() { // follow the reader
 		fi, _, _ := a.locate(a.cur)
 		for i := range it {
-			if it[i].file == fi && a.sel[1] != i {
-				a.sel[1] = i
+			if it[i].file == fi && a.sel[t] != i {
+				a.sel[t] = i
 				a.reveal()
 			}
 		}
 	}
-	a.from[1] = max(0, min(a.from[1], len(it)-1))
-	for i := 0; i < a.sideRows() && a.from[1]+i < len(it); i++ {
-		k := a.from[1] + i
+	a.from[t] = max(0, min(a.from[t], len(it)-1))
+	for i := 0; i < a.sideRows() && a.from[t]+i < len(it); i++ {
+		k := a.from[t] + i
 		if it[k].file < 0 {
 			f.text(1, y+i, w, it[k].head, Style{FG: fgMuted, BG: bgPanel, Bold: true})
 			continue
 		}
-		d := a.changes.files[it[k].file]
-		s, m := a.entry(k == a.sel[1])
+		d := l.files[it[k].file]
+		s, m := a.entry(k == a.sel[t])
 		f.fill(0, y+i, w, s)
 		add, del := counts(d)
 		c := strings.TrimSpace(add + " " + del)
@@ -724,7 +731,7 @@ func (a *App) helpLines() []help {
 		{"Esc <  Esc >, Home End", "start, end"},
 	}
 	both := []help{
-		{"1  2", "Changes, History"}, {"b", "show or hide the sidebar"},
+		{"1  2", "Changes, History"}, {"3", "the comparison of zm -r"}, {"b", "show or hide the sidebar"},
 		{"{  }, or drag its edge", "narrower, wider sidebar"}, {"Tab", "between sidebar and diff"},
 		{"/  Ctrl+S  Ctrl+R", "search; again for next, previous"},
 		{"f", "changed lines or full files"}, {"s", "side by side or unified; on a page, one or two"},

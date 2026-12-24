@@ -15,12 +15,20 @@ repository. It never commits, continues or aborts.
     make install         # needs Go 1.27.5 or later; `make` alone compiles ./zm
     cd some/repository && zm
 
+To compare commits, branches or tags, name them as for `git diff`:
+
+    zm -r HEAD~2                 # that commit and your files now
+    zm -r HEAD~2^!               # that commit alone
+    zm -r main feature           # two branches; main..feature means the same
+    zm -r main...feature -- src  # what feature changed in src since it left main
+
 Press `?` for all keys. The main ones:
 
 | Keys | Action |
 | --- | --- |
 | `q` | Quit |
 | `1` `2` `b` | Changes, History, show or hide the sidebar |
+| `3` | Compare: the files of `zm -r`, and back to that comparison |
 | `n` `p`, `]` `[` | Next and previous change, next and previous file |
 | `f` | Changed lines or full files |
 | `v` | A Markdown file as a rendered page, or its diff |

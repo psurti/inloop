@@ -4,10 +4,12 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -22,7 +24,16 @@ import (
 const usage = `zm shows the uncommitted changes and the commits of the git repository in the
 current folder. It changes a file only when you resolve its merge conflicts.
 
-usage: zm
+usage: zm                                      uncommitted changes and history
+       zm -r REVISION [-- PATH...]             a commit and the working files
+       zm -r REVISION REVISION [-- PATH...]    two commits
+
+-r takes the revisions that git diff takes:
+
+  zm -r HEAD~2              everything since that commit, uncommitted changes too
+  zm -r HEAD~2^!            that commit alone
+  zm -r main feature        two branches. main..feature means the same
+  zm -r main...feature      what feature changed since it left main
 
 Press ? inside zm for its keys. Set NO_COLOR=1 to turn colour off.
 `
@@ -33,9 +44,40 @@ func main() {
 	os.Exit(run())
 }
 
+// revisions reads the words after -r. git explains the revisions later.
+func revisions(args []string) (q git.Question, err error) {
+	q.Revisions = args
+	if i := slices.Index(args, "--"); i >= 0 {
+		q.Revisions, q.Paths = args[:i], args[i+1:]
+	}
+	for _, w := range q.Revisions {
+		if w == "" || w[0] == '-' {
+			return q, fmt.Errorf("%q is not a revision", w)
+		}
+	}
+	switch n := len(q.Revisions); {
+	case n == 0:
+		return q, errors.New("-r needs a revision, such as HEAD~2 or main..feature")
+	case n > 2:
+		return q, errors.New("-r takes one or two revisions. Put paths after --")
+	}
+	return q, nil
+}
+
 func run() int {
+	var ask *git.Question
+	wrong := func(err error) int {
+		fmt.Fprintln(os.Stderr, "zm:", doc.Clean(err.Error()))
+		return 2
+	}
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
+		case "-r":
+			q, err := revisions(os.Args[2:])
+			if err != nil {
+				return wrong(err)
+			}
+			ask = &q
 		case "-h", "--help", "help":
 			fmt.Print(usage)
 			return 0
@@ -43,8 +85,10 @@ func run() int {
 			fmt.Println("zm", version())
 			return 0
 		}
-		fmt.Fprint(os.Stderr, "zm takes no arguments\n\n", usage)
-		return 2
+		if ask == nil {
+			fmt.Fprintf(os.Stderr, "zm does not know %q\n\n%s", os.Args[1], usage)
+			return 2
+		}
 	}
 	fail := func(err error) int {
 		fmt.Fprintln(os.Stderr, "zm:", doc.Clean(err.Error()))
@@ -60,6 +104,13 @@ func run() int {
 	if err != nil {
 		return fail(err)
 	}
+	var cmp *git.Comparison
+	if ask != nil {
+		ask.Dir = dir
+		if cmp, err = repo.Resolve(*ask); err != nil {
+			return wrong(err)
+		}
+	}
 	wake := make(chan struct{}, 1)
 	a := view.New(repo, loadEngine(), view.Hooks{
 		Wake: func() {
@@ -72,6 +123,7 @@ func run() int {
 		SaveEngine: saveEngine,
 		Helper:     page.NewHelper(ctx),
 		Support:    support(),
+		Compare:    cmp,
 	})
 	sig, err := term.Run(a, wake)
 	if err != nil {

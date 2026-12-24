@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -44,11 +45,29 @@ func support(t testing.TB) string {
 	return supports[t]
 }
 
-func start(t testing.TB, dir string, w, h int) *driver {
+// start opens zm. With words, it is started as with -r.
+func start(t testing.TB, dir string, w, h int, words ...string) *driver {
+	t.Helper()
+	d := begin(t, dir, w, h, words...)
+	d.settle()
+	return d
+}
+
+func begin(t testing.TB, dir string, w, h int, words ...string) *driver {
 	t.Helper()
 	r, err := git.Open(context.Background(), dir)
 	if err != nil {
 		t.Fatal(err)
+	}
+	var c *git.Comparison
+	if len(words) > 0 {
+		q := git.Question{Dir: dir, Revisions: words}
+		if i := slices.Index(words, "--"); i >= 0 {
+			q.Revisions, q.Paths = words[:i], words[i+1:]
+		}
+		if c, err = r.Resolve(q); err != nil {
+			t.Fatal(err)
+		}
 	}
 	d := &driver{t: t}
 	d.App = New(r, colour.TreeSitter, Hooks{
@@ -56,11 +75,11 @@ func start(t testing.TB, dir string, w, h int) *driver {
 		SaveEngine: func(e colour.Engine) { d.saved = append(d.saved, e) },
 		Helper:     page.NewHelper(context.Background()),
 		Support:    support(t),
+		Compare:    c,
 	})
 	t.Cleanup(func() { close(d.paint) }) // ends the goroutines that colour, which hold much memory
 	d.Resize(w, h)
 	d.Start()
-	d.settle()
 	return d
 }
 
@@ -726,11 +745,11 @@ func anything(t *testing.T, seed int64) {
 	change()
 	g.Commit("two")
 	change()
-	d := start(t, g.Dir, 160, 30)
+	d := start(t, g.Dir, 160, 30, [][]string{nil, {"HEAD~1"}, {"HEAD~1..HEAD"}, {"HEAD~1"}}[seed]...)
 	if seed%2 == 1 {
 		d.SetCell(page.Cell{W: 18, H: 34})
 	}
-	keys := strings.Fields("ctrl+n ctrl+p ctrl+v pgup home end n p ] [ enter c e E f s b { } 1 2 tab t m y Y left right esc ctrl+g / ctrl+s ctrl+r n i f ? r o 1 enter down down up v v v v s")
+	keys := strings.Fields("ctrl+n ctrl+p ctrl+v pgup home end n p ] [ enter c e E f s b { } 1 2 tab t m y Y left right esc ctrl+g / ctrl+s ctrl+r n i f ? r o 1 enter down down up v v v v s 3 3")
 	kept, edges := 0, 0
 	steps := 6000
 	if race {

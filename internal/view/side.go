@@ -18,7 +18,7 @@ type sidebar struct {
 	sideOn    bool
 	sideHid   bool // the user hid it in a wide window
 	sideFocus bool
-	sel, from [3]int // chosen entry and first visible one, for each tab
+	sel, from [4]int // chosen entry and first visible one, for each tab
 	want      int    // the width the user chose
 	drag      int    // a width from dragging, applied once for each drawing
 	dragging  bool
@@ -39,13 +39,25 @@ type item struct {
 	file int
 }
 
+// listed is the document whose files the sidebar lists.
+func (a *App) listed() *document {
+	switch {
+	case a.tab != tabCompare:
+		return a.changes
+	case a.cmpDoc == nil:
+		return &document{empty: "Loading"}
+	}
+	return a.cmpDoc
+}
+
 func (a *App) items() (out []item) {
 	last := doc.InCommit
-	for i, f := range a.changes.files {
+	fs := a.listed().files
+	for i, f := range fs {
 		if f.Group != last {
 			last = f.Group
 			n := 0
-			for _, g := range a.changes.files[i:] {
+			for _, g := range fs[i:] {
 				if g.Group != last {
 					break
 				}
@@ -101,6 +113,19 @@ func (a *App) showSide(on, focus bool) {
 	if on {
 		a.sideHid = false
 	}
+}
+
+// tabAt gives the first column of each tab, and the end.
+func (a *App) tabAt() []int {
+	w, n := a.sideW()-1, 2
+	if a.cmp != nil {
+		n = 3
+	}
+	var at []int
+	for i := range n + 1 {
+		at = append(at, i*w/n)
+	}
+	return at
 }
 
 func (a *App) setTab(t int) {
@@ -188,10 +213,10 @@ func (a *App) sideKey(k string) bool {
 	return true
 }
 
-// chosen is the highlighted file of the Changes tab.
+// chosen is the highlighted file, in a tab that lists files.
 func (a *App) chosen() *file {
-	if it := a.items(); a.tab == tabChanges && a.sel[1] < len(it) && it[a.sel[1]].file >= 0 {
-		return a.changes.files[it[a.sel[1]].file]
+	if it := a.items(); a.tab != tabHistory && a.sel[a.tab] < len(it) && it[a.sel[a.tab]].file >= 0 {
+		return a.listed().files[it[a.sel[a.tab]].file]
 	}
 	return nil
 }
@@ -200,16 +225,20 @@ func (a *App) choose(i int) {
 	if i < 0 || i >= a.sideLen() {
 		return
 	}
-	if a.tab == tabChanges {
+	if a.tab != tabHistory {
 		fi := a.items()[i].file
 		if fi < 0 {
 			return
 		}
-		a.sel[1] = i
+		a.sel[a.tab] = i
 		a.leaveSide()
 		a.closeSearch()
 		a.pick = nil
-		a.showChanges()
+		if a.tab == tabCompare {
+			a.showCompare()
+		} else {
+			a.showChanges()
+		}
 		a.rowTo(fi)
 		return
 	}

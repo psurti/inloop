@@ -3,14 +3,14 @@ import os,pty,sys,time,select,fcntl,termios,struct,codecs,tempfile
 from vt import VT
 S=tempfile.mkdtemp(); ZM=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','..','zm-debug')
 class Z:
-    def __init__(s,repo,w=120,h=30,apple=True,env={},exe=ZM):
+    def __init__(s,repo,w=120,h=30,apple=True,env={},exe=ZM,args=()):
         s.d=tempfile.mktemp(dir=S); s.vt=VT(w,h,apple); s.dec=codecs.getincrementaldecoder('utf8')('replace'); s.raw=b''; s.st=None
         s.pid,s.fd=pty.fork()
         if s.pid==0:
             time.sleep(.12); os.chdir(repo)
             e=dict(os.environ); e.pop('NO_COLOR',None); e.update(HOME=S+'/home',TERM='xterm-256color',COLORTERM='truecolor',TERM_PROGRAM='Apple_Terminal' if apple else 'iTerm.app',ZM_DUMP=s.d,ZM_TIMES=s.d+'.t'); e.update(env)
             e={k:v for k,v in e.items() if v is not None}
-            os.execve(exe,['zm'],e)
+            os.execve(exe,['zm',*args],e)
         s.size(w,h)
     def size(s,w,h): fcntl.ioctl(s.fd,termios.TIOCSWINSZ,struct.pack('HHHH',h,w,0,0))
     def resize(s,w,h): s.vt.resize(w,h); s.size(w,h)

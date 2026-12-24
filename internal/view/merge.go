@@ -68,12 +68,13 @@ func (a *App) store() *resolve.Store {
 // resolveCurrent opens the conflict screen for the file that the keys act on.
 func (a *App) resolveCurrent() {
 	var f *file
-	if it := a.items(); a.sideFocus && a.tab == tabChanges {
-		if i := a.sel[tabChanges]; i < len(it) && it[i].file >= 0 {
-			f = a.changes.files[it[i].file]
+	if a.sideFocus {
+		if f = a.chosen(); f != nil {
+			f = a.inChanges(a.listed(), f)
 		}
 	} else if !a.sideFocus && !a.none() {
 		f, _, _ = a.row(a.cur)
+		f = a.inChanges(a.doc, f)
 	}
 	if f == nil || f.Group != doc.Conflicted {
 		a.msg = "This file has no conflict"
@@ -582,7 +583,7 @@ func (a *App) mergeKey(k string) {
 		a.mergeCopy()
 	case "Y":
 		a.copy(m.f.Path, "Copied the path")
-	case "b", "1", "2", "f", "s", "v", "/", "ctrl+s", "ctrl+r":
+	case "b", "1", "2", "3", "f", "s", "v", "/", "ctrl+s", "ctrl+r":
 		a.msg = "This key works in the diff view. q goes back"
 	}
 }

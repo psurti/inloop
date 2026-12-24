@@ -131,6 +131,8 @@ func (a *App) common(k string) bool {
 		a.setTab(tabChanges)
 	case "2":
 		a.setTab(tabHistory)
+	case "3":
+		a.showCompare()
 	case "b":
 		on := !a.sideOn
 		a.showSide(on, a.W < wide)
@@ -451,10 +453,15 @@ func (a *App) Mouse(x, y int, b string) {
 	case a.sideOn && (x == sideW-1 || x == sideW):
 		a.dragging = true
 	case inSide && y == y0:
-		if x < sideW/2 {
+		switch at := a.tabAt(); {
+		case x < at[1]:
 			a.setTab(tabChanges)
-		} else {
+		case x < at[2]:
 			a.setTab(tabHistory)
+		case a.W < wide: // the list covers the diff
+			a.setTab(tabCompare)
+		default:
+			a.showCompare()
 		}
 	case inSide:
 		if a.searching {

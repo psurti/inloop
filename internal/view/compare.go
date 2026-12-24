@@ -1,0 +1,106 @@
+package view
+
+import (
+	"slices"
+
+	"zm/internal/doc"
+	"zm/internal/git"
+)
+
+// comparing is the comparison that zm was started with, if there is one. It
+// keeps its text when another document opens, so that 3 can return to a line.
+type comparing struct {
+	cmp      *git.Comparison
+	cmpDoc   *document // nil until it has been read
+	cmpAsked int       // opens when it arrives, if nothing else was asked for
+	outdated bool
+	cmpPlace place
+	cmpRow   int
+	cmpSide  int
+}
+
+func compareDoc(c *git.Comparison) *document {
+	d := &document{title: c.From + " \u2192 " + c.To, compare: c}
+	if len(c.Paths) > 0 {
+		d.title += "  only"
+		for _, p := range c.Paths {
+			d.title += " " + p
+		}
+	}
+	d.title = doc.Clean(d.title)
+	d.empty = "There are no differences"
+	for _, f := range c.Files {
+		d.files = append(d.files, newFile(f))
+	}
+	return d
+}
+
+// startCompare reads the comparison that zm was started with.
+func (a *App) startCompare() {
+	a.asked++
+	a.cmpAsked, a.opening = a.asked, true
+	c := *a.cmp
+	a.background(func() {
+		err := a.repo.Compare(&c)
+		a.post(func() {
+			d := compareDoc(&c)
+			if err != nil {
+				d.empty = err.Error()
+			}
+			a.cmpDoc = d
+			if a.cmpAsked == a.asked {
+				a.started, a.opening = true, false
+				a.open(d)
+			}
+		})
+	})
+}
+
+// showCompare returns to the comparison, at the line where the reader was.
+func (a *App) showCompare() {
+	if a.cmp == nil {
+		a.msg = "There is no comparison. zm -r REVISION starts with one"
+		return
+	}
+	a.tab = tabCompare
+	a.leaveSide()
+	a.asked++ // a commit that is still loading must not replace it
+	if a.cmpDoc == nil {
+		a.cmpAsked, a.opening = a.asked, true
+		return
+	}
+	a.started, a.opening = true, false
+	if a.doc != a.cmpDoc {
+		p, row, side := a.cmpPlace, a.cmpRow, a.cmpSide
+		a.open(a.cmpDoc)
+		a.side = side
+		a.relayout(p, row)
+		a.schedule()
+	}
+	if a.outdated {
+		a.msg = "Refreshing"
+		a.refresh()
+	}
+}
+
+// keepCompare notes the reader's line before another document opens.
+func (a *App) keepCompare() {
+	a.cmpPlace, a.cmpRow, a.cmpSide = a.mark(), a.cur-a.top, a.side
+	for _, f := range a.cmpDoc.files { // answers that are on their way will be dropped
+		f.queued = false
+		f.md.parsed.reading = [2]bool{}
+	}
+}
+
+// inChanges finds the conflicted file that a comparison shows with its
+// working text.
+func (a *App) inChanges(d *document, f *file) *file {
+	if c := d.compare; f == nil || c == nil || c.Commit != "" {
+		return f
+	}
+	fs := a.changes.files
+	if i := slices.IndexFunc(fs, func(g *file) bool { return g.Group == doc.Conflicted && g.Path == f.Path }); i >= 0 {
+		return fs[i]
+	}
+	return f
+}

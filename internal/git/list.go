@@ -93,14 +93,14 @@ func (r *Repo) Changes() (*State, error) {
 		}
 	}
 	if staged {
-		fs, err := r.list(doc.Staged, append([]string{"--cached"}, skip...)...)
+		fs, err := r.list(r.Top, doc.Staged, append([]string{"--cached"}, skip...)...)
 		if err != nil {
 			return nil, err
 		}
 		s.Files = append(s.Files, fs...)
 	}
 	if len(unstaged) > 0 {
-		fs, err := r.list(doc.Unstaged, skip...)
+		fs, err := r.list(r.Top, doc.Unstaged, skip...)
 		if err != nil {
 			return nil, err
 		}
@@ -163,8 +163,8 @@ func diffArgs(more ...string) []string {
 }
 
 // list reads names, kinds, line counts and sizes in one git command.
-func (r *Repo) list(g doc.Group, args ...string) ([]*doc.File, error) {
-	out, err := r.git(append(diffArgs("--raw", "--numstat", "-z", "-M", "--no-abbrev"), args...)...)
+func (r *Repo) list(dir string, g doc.Group, args ...string) ([]*doc.File, error) {
+	out, err := r.gitAt(dir, "", append(diffArgs("--raw", "--numstat", "-z", "-M", "--no-abbrev"), args...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -178,7 +178,7 @@ func (r *Repo) list(g doc.Group, args ...string) ([]*doc.File, error) {
 				return nil, errors.New("git diff: unexpected output")
 			}
 			i++
-			f := &doc.File{Path: t[i], OldPath: t[i], Group: g, Status: m[4][0], Counted: true}
+			f := &doc.File{Path: t[i], OldPath: t[i], Group: g, Status: m[4][0]}
 			if (f.Status == 'R' || f.Status == 'C') && i+1 < len(t) {
 				i++
 				f.Path = t[i]
@@ -203,7 +203,7 @@ func (r *Repo) list(g doc.Group, args ...string) ([]*doc.File, error) {
 			i += 2
 		}
 		if f := by[m[2]]; f != nil {
-			f.Binary = m[0] == "-"
+			f.Binary, f.Counted = m[0] == "-", true
 			f.Added, _ = strconv.Atoi(m[0])
 			f.Removed, _ = strconv.Atoi(m[1])
 		}
@@ -289,7 +289,7 @@ func (r *Repo) Commit(id string) (*Commit, error) {
 			return c, nil
 		}
 	}
-	c.Files, err = r.list(doc.InCommit, c.Base, c.ID, "--")
+	c.Files, err = r.list(r.Top, doc.InCommit, c.Base, c.ID, "--")
 	return c, err
 }
 

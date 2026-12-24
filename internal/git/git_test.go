@@ -98,6 +98,14 @@ func readAll(t *testing.T, r *Repo) {
 			t.Fatal(err)
 		}
 		r.Load(c.Base, c.ID, c.Files)
+		for _, q := range [][]string{{e.ID}, {e.ID, "HEAD"}, {e.ID + "..."}} {
+			x := compared(t, r, q...)
+			for _, l := range r.Load(x.Base, x.Commit, x.Files) {
+				if l.Err != nil {
+					t.Error(q, l.Err)
+				}
+			}
+		}
 	}
 	r.Editor()
 }
@@ -147,11 +155,14 @@ func TestProgramsInSettingsDoNotRun(t *testing.T) {
 	bad := filepath.Join(t.TempDir(), "bad")
 	os.WriteFile(bad, []byte("#!/bin/sh\necho \"$0 $@\" >> '"+ran+"'\ncat \"$1\" 2>/dev/null\n"), 0o755)
 	g.Write("a.x", "one\n")
+	g.Write("touched.x", "\x00same")
+	g.Write("changed.x", "\x00one")
 	g.Write(".gitattributes", "*.x diff=bad\n")
 	g.Commit("one")
 	g.Write("a.x", "two\n")
 	g.Commit("two")
 	g.Write("a.x", "three\n")
+	g.Write("changed.x", "\x00two")
 	for _, k := range []string{"diff.external", "diff.bad.command", "diff.bad.textconv", "core.fsmonitor", "core.pager", "pager.diff", "pager.log", "pager.status", "gpg.program", "interactive.diffFilter"} {
 		g.Git("config", k, bad)
 	}
@@ -163,12 +174,16 @@ func TestProgramsInSettingsDoNotRun(t *testing.T) {
 	r := open(t, g.Dir)
 	later := time.Now().Add(time.Second)
 	os.Chtimes(filepath.Join(g.Dir, ".gitattributes"), later, later)
+	os.Chtimes(filepath.Join(g.Dir, "touched.x"), later, later)
+	if got := list(compared(t, r, "HEAD").Files); !slices.Equal(got, []string{" M a.x +1 -1", " M changed.x +0 -0"}) {
+		t.Errorf("compared %q", got)
+	}
 	readAll(t, r)
 	if b, err := os.ReadFile(ran); err == nil {
 		t.Errorf("these ran: %s", b)
 	}
 	s := changes(t, r)
-	if l := r.Load("", "", s.Files); l[0].Err != nil || strings.Join(l[0].Text.SideLines(1), "") != "three" {
+	if l := r.Load("", "", s.Files); len(l) != 2 || l[0].Err != nil || strings.Join(l[0].Text.SideLines(1), "") != "three" {
 		t.Errorf("loaded %+v", l[0])
 	}
 }

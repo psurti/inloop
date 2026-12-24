@@ -41,7 +41,7 @@ type File struct {
 	Marker         int    // length of a conflict marker
 	Versions       []Version
 	Added, Removed int
-	Counted        bool // false until an untracked file has been read
+	Counted        bool // false if git gave no counts, or an untracked file has not been read
 	Binary         bool
 }
 

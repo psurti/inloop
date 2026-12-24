@@ -107,7 +107,7 @@ func (a *App) openFile() {
 			line = max(1, len(t.Side(1)))
 		}
 	}
-	past := a.doc.commit != nil
+	past := a.doc.commit != nil || a.doc.compare != nil && a.doc.compare.Commit != ""
 	a.background(func() {
 		moved, err := false, error(nil)
 		line := line

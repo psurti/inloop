@@ -1,0 +1,61 @@
+package main
+
+import (
+	"os"
+	"slices"
+	"strings"
+	"testing"
+
+	"zm/internal/testrepo"
+)
+
+func TestRevisions(t *testing.T) {
+	for _, x := range []struct{ in, revs, paths, err string }{
+		{"HEAD~2", "HEAD~2", "", ""},
+		{"main feature", "main feature", "", ""},
+		{"main..feature -- a.go -x", "main..feature", "a.go -x", ""},
+		{"main -- a -- b", "main", "a -- b", ""},
+		{"HEAD --", "HEAD", "", ""},
+		{"", "", "", "needs a revision"},
+		{"-- a.go", "", "", "needs a revision"},
+		{"a b c", "", "", "one or two"},
+		{"--cached", "", "", "not a revision"},
+		{"HEAD --output=x", "", "", "not a revision"},
+	} {
+		q, err := revisions(strings.Fields(x.in))
+		if x.err != "" {
+			if err == nil || !strings.Contains(err.Error(), x.err) {
+				t.Errorf("%q: %v", x.in, err)
+			}
+			continue
+		}
+		if err != nil || !slices.Equal(q.Revisions, strings.Fields(x.revs)) || !slices.Equal(q.Paths, strings.Fields(x.paths)) {
+			t.Errorf("%q: %+v %v", x.in, q, err)
+		}
+	}
+	if _, err := revisions([]string{""}); err == nil {
+		t.Error("an empty word is accepted")
+	}
+}
+
+// Every mistake ends before the screen opens, with status 2.
+func TestMistakes(t *testing.T) {
+	g := testrepo.New(t)
+	g.Write("a", "1\n")
+	g.Commit("one")
+	t.Chdir(g.Dir)
+	args, out := os.Args, os.Stderr
+	defer func() { os.Args, os.Stderr = args, out }()
+	for _, in := range []string{"-r", "-r nosuch", "-r a", "-r HEAD HEAD HEAD", "-r HEAD:a", "-r HEAD -- ../x", "HEAD", "-x"} {
+		f, err := os.CreateTemp(t.TempDir(), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		os.Args, os.Stderr = append([]string{"zm"}, strings.Fields(in)...), f
+		n := run()
+		b, _ := os.ReadFile(f.Name())
+		if n != 2 || strings.HasPrefix(in, "-r") && strings.Count(string(b), "\n") != 1 || !strings.HasPrefix(string(b), "zm") {
+			t.Errorf("%s: status %d, %s", in, n, b)
+		}
+	}
+}

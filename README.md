@@ -2,6 +2,8 @@
 
 # zm
 
+**A small terminal viewer for git diffs and merge conflicts. ("zee mini")**
+
 Created in [T3 Code](https://t3.codes).
 
 A quick look at git changes from the terminal, for macOS Terminal and iTerm2. It

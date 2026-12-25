@@ -106,8 +106,8 @@ func TestReviewKeys(t *testing.T) {
 			if d.sideFocus || w < wide && d.sideOn {
 				t.Error("the diff does not have the keys")
 			}
-			if len(d.doc.files) != 3 {
-				t.Errorf("%d files", len(d.doc.files)-1)
+			if len(d.doc.files) != 4 || !d.doc.files[1].described { // the message, the description and two files
+				t.Errorf("%d entries", len(d.doc.files))
 			}
 			d.press("home", "Y")
 			if d.clip != "https://github.com/acme/app/pull/1" {

@@ -20,6 +20,10 @@ type file struct {
 	meta     int      // rows of a message that describe the commit
 	tooLarge bool     // waits until the user asks for it
 
+	described bool           // this is the description of a pull request: a message that is a page
+	sects     map[int32]bool // its open sections
+	unfolded  bool           // a search shows all of them
+
 	loaded, queued, collapsed bool
 	wanted                    bool // the user asked for a large file
 	opened                    bool // expanded by a search that may be cancelled
@@ -146,11 +150,18 @@ func (f *file) layout(c config) *fileLayout {
 		L.h += int(r.h)
 	}
 	t := f.text
-	if f.message {
+	if f.described && f.md.paged {
+		f.layoutPage(c, L, add)
+	} else if f.message {
 		for i := range t.Units {
 			l := int32(i)
 			add(vrow{unit: l, a: l, b: l, h: height(t, l, c.one), kind: kCode, one: true})
 		}
+	}
+	if f.described {
+		add(vrow{unit: endRow, a: -1, b: -1, h: 1, kind: kInfo})
+	}
+	if f.message {
 		return L
 	}
 	add(vrow{unit: -1, a: -1, b: -1, h: 1, kind: kHead})

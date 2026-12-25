@@ -2,6 +2,7 @@ package page
 
 import (
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -136,12 +137,18 @@ type maker struct {
 	d    *Doc
 	w    int
 	draw func(string, int) *Drawing
+	open func(sect int32) bool
 	Lines
 }
 
 // Layout makes the rows for one width. Draw gives a finished drawing, or nil
 // if there is none yet.
 func (d *Doc) Layout(w int, draw func(src string, w int) *Drawing) *Lines {
+	return d.Fold(w, func(int32) bool { return true }, draw)
+}
+
+// Fold is Layout with only the content of open sections.
+func (d *Doc) Fold(w int, open func(sect int32) bool, draw func(src string, w int) *Drawing) *Lines {
 	w = max(w, 12)
 	n := min(runtime.GOMAXPROCS(0), len(d.Parts)/500+1)
 	ms := make([]*maker, n)
@@ -155,7 +162,7 @@ func (d *Doc) Layout(w int, draw func(src string, w int) *Drawing) *Lines {
 	}
 	var wg sync.WaitGroup
 	for i := range ms {
-		ms[i] = &maker{d: d, w: w, draw: draw}
+		ms[i] = &maker{d: d, w: w, draw: draw, open: open}
 		wg.Go(func() { ms[i].parts(cuts[i], cuts[i+1]) })
 	}
 	wg.Wait()
@@ -170,7 +177,44 @@ func (d *Doc) Layout(w int, draw func(src string, w int) *Drawing) *Lines {
 			out.raw[k] = true
 		}
 	}
+	if d.Described {
+		out.order()
+	}
 	return out
+}
+
+// order gives the rows that zm adds, such as blank ones, a position of their
+// own between the text around them. In a description, several parts can stand on
+// one line, and a row is found again by its position.
+func (l *Lines) order() {
+	text := func(i int) bool {
+		for _, s := range l.All[i].Segs {
+			if s.To > s.From {
+				return true
+			}
+		}
+		return false
+	}
+	last := int32(-1)
+	for i := 0; i < len(l.All); {
+		k := i
+		for k < len(l.All) && !text(k) {
+			k++
+		}
+		for ; i < k; i++ {
+			src := max(l.All[i].Src, last+1)
+			if k < len(l.All) {
+				src = min(src, l.All[k].Src-int32(k-i))
+			}
+			last = max(last, src, 0)
+			l.All[i].Src = last
+		}
+		if k < len(l.All) {
+			last = max(last, l.All[k].Src)
+			l.All[k].Src = last
+			i++
+		}
+	}
 }
 
 // lead gives the pieces before a row, cut so that the text keeps some room.
@@ -206,6 +250,9 @@ func (m *maker) put(i int, src int32, first bool, l Line, segs ...Seg) {
 func (m *maker) parts(from, to int) {
 	for i := from; i < to; i++ {
 		p := &m.d.Parts[i]
+		if slices.ContainsFunc(p.Sects, func(s int32) bool { return !m.open(s) }) {
+			continue
+		}
 		if p.Gap {
 			src := m.d.Starts[p.From]
 			if p.From > 0 && i > 0 && p.From-1 >= m.d.Parts[i-1].To {
@@ -235,8 +282,27 @@ func (m *maker) parts(from, to int) {
 		case HTML, Source:
 			m.text(i, p.Text, w, Line{}, false, true)
 		default:
+			if p.Title > 0 {
+				m.title(i, w)
+				continue
+			}
 			m.text(i, p.Text, w, Line{}, true, true)
 		}
+	}
+}
+
+func (m *maker) title(i, w int) {
+	p := &m.d.Parts[i]
+	s := "\u25b8"
+	if m.open(p.Title) {
+		s = "\u25be"
+	}
+	for k, c := range split(p.Text, 0, w-2, true) {
+		segs := []Seg{{X: 2, W: int32(w - 2), From: c.from, To: c.to}}
+		if k == 0 {
+			segs = append(segs, Seg{W: 1, S: s, St: Accent})
+		}
+		m.put(i, p.src(c.from), k == 0, Line{}, segs...)
 	}
 }
 

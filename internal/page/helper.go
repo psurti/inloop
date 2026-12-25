@@ -17,9 +17,10 @@ import (
 // process. Reading and drawing therefore happen in a second copy of zm that
 // has no screen and only sees the text it is given.
 const (
-	hidden   = "--hidden-copy"
-	readTask = "read"
-	drawTask = "draw"
+	hidden       = "--hidden-copy"
+	readTask     = "read"
+	describeTask = "describe"
+	drawTask     = "draw"
 )
 
 const limit = 2 * time.Second
@@ -39,6 +40,8 @@ func Child() {
 	switch os.Args[2] {
 	case readTask:
 		out = Read(src)
+	case describeTask:
+		out = Describe(src)
 	case drawTask:
 		w, _ := strconv.Atoi(os.Getenv("COLUMNS"))
 		if c := cellFromEnv(); c.W > 0 && c.H > 0 {
@@ -106,6 +109,13 @@ func (h *Helper) run(task, in string, env []string, out any) (warned bool, err e
 func (h *Helper) Read(src string) (*Doc, error) {
 	d := &Doc{}
 	_, err := h.run(readTask, src, nil, d)
+	return d, err
+}
+
+// Describe finds the parts of a pull request's description.
+func (h *Helper) Describe(src string) (*Doc, error) {
+	d := &Doc{}
+	_, err := h.run(describeTask, src, nil, d)
 	return d, err
 }
 

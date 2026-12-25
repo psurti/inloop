@@ -32,6 +32,8 @@ installed and logged in:
 
     zm review
 
+Descriptions are shown as pages, with their HTML formatted. Enter opens a folded section.
+
 Press `?` for all keys. The main ones:
 
 | Keys | Action |
@@ -41,7 +43,7 @@ Press `?` for all keys. The main ones:
 | `3` | Compare: the files of `zm -r`, and back to that comparison. With `zm review`: the open pull request, and again for the list |
 | `n` `p`, `]` `[` | Next and previous change, next and previous file |
 | `f` | Changed lines or full files |
-| `v` | A Markdown file as a rendered page, or its diff |
+| `v` | A Markdown file as a rendered page, or its diff. A pull request's description as a page, or its original text |
 | `s` | Side by side or unified. On a page, one page or old and new |
 | `/` or Ctrl+S | Search |
 | `o` | Open the file in the editor git uses |

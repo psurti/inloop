@@ -28,6 +28,7 @@ func (a *App) startSearch(forward bool) {
 	a.pick = nil
 	a.searching, a.query, a.forward = true, "", forward
 	a.home, a.homeRow = a.mark(), a.cur-a.top
+	a.unfold(true)
 	a.count()
 }
 
@@ -37,13 +38,53 @@ func (a *App) closeSearch() {
 	}
 	a.searching, a.query = false, ""
 	a.searchN++
+	a.openAround()
+	a.unfold(false)
 	if a.late != nil {
 		a.post(a.late)
 		a.late = nil
 	}
 }
 
+// unfold shows all sections of a description, or only the open ones.
+func (a *App) unfold(on bool) {
+	for i, f := range a.doc.files {
+		switch {
+		case !f.described || f.unfolded == on:
+		case a.none(): // no rows to keep in place
+			f.unfolded = on
+		default:
+			a.change([]int{i}, func() { f.unfolded = on })
+		}
+	}
+}
+
+// openAround opens the sections around the current line, which a search shows.
+func (a *App) openAround() {
+	if a.none() {
+		return
+	}
+	f, r, fi := a.row(a.cur)
+	if !f.unfolded || r.kind != kPage {
+		return
+	}
+	p := a.lay[fi].page
+	for _, s := range p.docs[1].Parts[p.lines[1].All[r.b].Part].Sects {
+		f.open(s, true)
+	}
+}
+
+func (f *file) open(sect int32, on bool) {
+	m := map[int32]bool{} // a background task may still read the old one
+	for k, v := range f.sects {
+		m[k] = v
+	}
+	m[sect] = on
+	f.sects = m
+}
+
 func (a *App) cancelSearch() {
+	a.unfold(false)
 	a.closeSearch()
 	a.returnHome()
 }
@@ -203,7 +244,7 @@ func (m matcher) each(s string, fn func(from, to int)) {
 // searchable gives the rows to search in a file, expanded if need be.
 func (a *App) searchable(i int) *fileLayout {
 	f := a.doc.files[i]
-	if f.message || !f.hasText() {
+	if f.message && !f.described || !f.hasText() {
 		return nil
 	}
 	if !f.collapsed && i < len(a.lay) && a.lay[i] != nil {
@@ -228,7 +269,7 @@ func (a *App) count() {
 	var js []job
 	for i, f := range a.doc.files {
 		switch {
-		case f.message:
+		case f.message && !f.described:
 		case f.hasText():
 			g := job{f: *f}
 			g.f.collapsed = false

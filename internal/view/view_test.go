@@ -105,6 +105,25 @@ func (d *driver) settle() {
 	}
 }
 
+// waiting is how many tasks have handed in work.
+func (d *driver) waiting() int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return len(d.jobs)
+}
+
+// runOne is Run for only the first of them.
+func (d *driver) runOne() {
+	d.mu.Lock()
+	rest := d.jobs[1:]
+	d.jobs = d.jobs[:1:1]
+	d.mu.Unlock()
+	d.Run()
+	d.mu.Lock()
+	d.jobs = append(rest[:len(rest):len(rest)], d.jobs...)
+	d.mu.Unlock()
+}
+
 func (d *driver) press(keys ...string) *driver {
 	for _, k := range keys {
 		d.Key(k)
@@ -753,6 +772,7 @@ func anything(t *testing.T, seed int64) {
 		h.Write("x", "x\n")
 		h.Commit("one")
 		two, one := h.Pull(2, "Two \u65e5\u672c", g.Git("rev-parse", "HEAD")), h.Pull(1, "One", g.Git("rev-parse", "HEAD~1"))
+		two["body"] = strings.Join([]string{about, markup(r), about, markup(r)}, "\n\n")
 		two["baseRefOid"], one["baseRefOid"] = one["headRefOid"], one["headRefOid"]
 		h.List(two, one)
 		d = review(t, g.Dir, 160, 30)
@@ -766,7 +786,21 @@ func anything(t *testing.T, seed int64) {
 	if race {
 		steps = 2500 // slow with the detector. "make test" does them all
 	}
-	for i := range steps {
+	i := 0
+	check := func(row int, before *document) { // after a change of view
+		t.Helper()
+		if d.none() || d.doc != before {
+			return
+		}
+		if d.cur-d.top == row {
+			kept++
+		} else if d.top == 0 || d.top == d.limit() || row >= d.body() {
+			edges++
+		} else {
+			t.Fatalf("step %d: row %d became %d", i, row, d.cur-d.top)
+		}
+	}
+	for ; i < steps; i++ {
 		if r.Intn(60) == 0 {
 			change()
 			if r.Intn(2) == 0 {
@@ -784,8 +818,15 @@ func anything(t *testing.T, seed int64) {
 		case 2:
 			d.Mouse(r.Intn(d.W), r.Intn(d.H), []string{"left", "drag", "release", "up", "down"}[r.Intn(5)])
 		case 3:
-			d.Run()
-			view = !searching
+			// One task at a time, because the first may lead to an edge, and the
+			// next away from it.
+			for n := d.waiting(); n > 0; n-- {
+				row, before, searching := d.cur-d.top, d.doc, d.searching
+				d.runOne()
+				if !searching {
+					check(row, before)
+				}
+			}
 		default:
 			k := keys[r.Intn(len(keys))]
 			view = !searching && !d.sideFocus && d.ask == nil && !d.help && strings.Contains(" f s b t { } v ", " "+k+" ")
@@ -799,14 +840,8 @@ func anything(t *testing.T, seed int64) {
 		if d.cur < d.top || d.cur >= d.top+d.body() || d.cur >= d.total() {
 			t.Fatalf("step %d: line %d is not on the screen, which starts at %d", i, d.cur, d.top)
 		}
-		if view && d.doc == before {
-			if d.cur-d.top == row {
-				kept++
-			} else if d.top == 0 || d.top == d.limit() || row >= d.body() {
-				edges++
-			} else {
-				t.Fatalf("step %d: row %d became %d", i, row, d.cur-d.top)
-			}
+		if view {
+			check(row, before)
 		}
 	}
 	t.Log(kept, "changes of view kept the row,", edges, "were next to an edge")

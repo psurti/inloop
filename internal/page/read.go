@@ -73,6 +73,9 @@ type Part struct {
 	Cells        []int32  // where each cell ends in Text
 	Align        []uint8  // on the first row of a table
 	Raw          string   // a table row as it was typed
+	Sects        []int32  // the sections of a description around it
+	Title        int32    // the section that this is the title of, or 0
+	gap          gap
 	top, blocked int32
 }
 
@@ -82,11 +85,12 @@ const (
 	Centre
 )
 
-// Doc is one version of a Markdown file.
+// Doc is one version of a Markdown file, or a description.
 type Doc struct {
-	Parts  []Part
-	Starts []int32 // where each source line starts
-	Size   int32
+	Parts     []Part
+	Starts    []int32 // where each source line starts
+	Size      int32
+	Described bool
 }
 
 // box is a list item, quote or footnote around other blocks.
@@ -105,13 +109,16 @@ type reader struct {
 	refs   map[int]string
 	tables int32
 	mono   bool
+	web    *web // only in a description
 }
 
 var markdown = goldmark.New(goldmark.WithExtensions(extension.GFM, extension.Footnote))
 
 // Read finds the parts of a document. Its lines must end in "\n" only. It can
 // take very long, and cannot be stopped: see Helper.
-func Read(src []byte) *Doc {
+func Read(src []byte) *Doc { return newReader(src).read() }
+
+func newReader(src []byte) *reader {
 	r := &reader{src: src, refs: map[int]string{}, mono: os.Getenv("NO_COLOR") != ""}
 	r.Size = int32(len(src))
 	for i := 0; i < len(src); {
@@ -124,8 +131,17 @@ func Read(src []byte) *Doc {
 	}
 	r.known = make([]bool, len(r.Starts))
 	r.base = len(src) - len(bytes.TrimPrefix(src, []byte("\ufeff")))
-	r.settings()
-	r.body = src[r.base:]
+	return r
+}
+
+func (r *reader) read() *Doc {
+	if r.web == nil {
+		r.settings()
+	}
+	r.body = r.src[r.base:]
+	if r.web != nil {
+		r.web.limit = len(r.body)
+	}
 	root := markdown.Parser().Parse(text.NewReader(r.body))
 	ast.Walk(root, func(n ast.Node, in bool) (ast.WalkStatus, error) {
 		if f, ok := n.(*east.Footnote); ok && in {
@@ -139,6 +155,10 @@ func Read(src []byte) *Doc {
 	top := int32(0)
 	for n := root.FirstChild(); n != nil; n = n.NextSibling() {
 		if l, ok := n.(*east.FootnoteList); ok {
+			if r.web != nil {
+				r.closeTo(0)
+				r.flush()
+			}
 			for c := l.FirstChild(); c != nil; c = c.NextSibling() {
 				top++
 				r.block(c, top)
@@ -148,6 +168,10 @@ func Read(src []byte) *Doc {
 		top++
 		r.block(n, top)
 	}
+	if r.web != nil {
+		r.closeTo(0)
+		r.flush()
+	}
 	r.leftovers()
 	sort.SliceStable(r.Parts, func(i, j int) bool { return r.Parts[i].From < r.Parts[j].From })
 	for i := range r.Parts {
@@ -156,7 +180,11 @@ func Read(src []byte) *Doc {
 			p.Gap = false
 			continue
 		}
-		p.Gap = p.top != r.Parts[i-1].top || r.blank(int(p.Outer[0])-1)
+		last := &r.Parts[i-1]
+		p.Gap = p.top != last.top || r.blank(int(p.Outer[0])-1) && (r.web == nil || last.Outer[1] < p.Outer[0])
+		if p.gap != gapAsRead {
+			p.Gap = p.gap == gapYes
+		}
 	}
 	return &r.Doc
 }
@@ -218,6 +246,12 @@ func (r *reader) know(from, to int) {
 }
 
 func (r *reader) emit(p Part, top int32, follows bool) {
+	if r.web != nil {
+		if p.Kind == Heading && strings.TrimSpace(p.Text) == "" {
+			return
+		}
+		r.webPart(&p)
+	}
 	p.top = top
 	if follows {
 		p.blocked = 1
@@ -244,6 +278,30 @@ func (r *reader) emit(p Part, top int32, follows bool) {
 }
 
 func (r *reader) inside(b box, n ast.Node, top int32) {
+	if r.web != nil {
+		leave := r.enter(r.endOf(n))
+		first := r.lineOf(max(0, n.Pos()))
+		r.know(first, first+1) // its sign can stand alone
+		if len(r.boxes) >= deepest {
+			for c := n.FirstChild(); c != nil; c = c.NextSibling() {
+				r.block(c, top)
+			}
+			leave()
+			return
+		}
+		defer func(n int) { r.boxes = r.boxes[:n] }(len(r.boxes))
+		r.boxes = append(r.boxes, b)
+		own := len(r.boxes)
+		for c := n.FirstChild(); c != nil; c = c.NextSibling() {
+			r.block(c, top)
+		}
+		leave()
+		r.web.gap = gapAsRead
+		if !r.boxes[own-1].used && r.web.skip <= r.startOf(n) {
+			r.emit(Part{From: int32(first), To: int32(first + 1), Spans: []Span{{Src: r.Starts[first]}}}, top, false)
+		}
+		return
+	}
 	r.boxes = append(r.boxes, b)
 	for c := n.FirstChild(); c != nil; c = c.NextSibling() {
 		r.block(c, top)
@@ -265,6 +323,13 @@ func (r *reader) extent(n ast.Node) (from, to int) {
 }
 
 func (r *reader) block(n ast.Node, top int32) {
+	if r.web != nil {
+		if r.webBlock(n, top) {
+			return
+		}
+		defer func(limit int) { r.web.limit = limit }(r.web.limit)
+		r.web.limit = r.endOf(n)
+	}
 	switch n := n.(type) {
 	case *ast.Heading:
 		from, to := r.extent(n)
@@ -360,6 +425,13 @@ func (r *reader) quote(n *ast.Blockquote, top int32) {
 		s := p.Lines().At(0)
 		if a, ok := alerts[strings.ToUpper(strings.TrimSpace(string(s.Value(r.body))))]; ok {
 			bar.St = a.St
+			if r.web != nil {
+				if len(r.boxes) >= deepest {
+					r.inside(box{}, n, top)
+					return
+				}
+				defer r.enter(r.endOf(n))()
+			}
 			r.boxes = append(r.boxes, box{first: bar, rest: bar})
 			l := r.lineOf(s.Start)
 			r.emit(Part{From: int32(l), To: int32(l + 1), Text: a.S, Spans: []Span{{Src: int32(s.Start + r.base), St: a.St | Bold}}}, top, false)
@@ -495,7 +567,7 @@ func extra(line string, cols int) (string, int) {
 // leftovers shows every line that nothing else covers, such as a footnote
 // that no text refers to.
 func (r *reader) leftovers() {
-	empty := len(r.Parts) == 0
+	empty := len(r.Parts) == 0 && r.web == nil
 	top := int32(-1)
 	for i := 0; i < len(r.known); i++ {
 		if r.known[i] && !empty || r.blank(i) {
@@ -515,7 +587,18 @@ func (r *reader) leftovers() {
 func (r *reader) inline(n ast.Node, p Part, st Style) Part {
 	w := &writer{r: r, p: p}
 	w.b.WriteString(p.Text)
-	w.children(n, st)
+	if h := r.web; h != nil {
+		old := h.w
+		h.w = w
+		h.fixed++
+		leave := r.enter(h.limit)
+		w.children(n, st)
+		leave()
+		h.w = old
+		h.fixed--
+	} else {
+		w.children(n, st)
+	}
 	w.p.Text = w.b.String()
 	if len(w.p.Spans) == 0 {
 		w.p.Spans = []Span{{Src: r.Starts[w.p.From], St: st}}
@@ -533,7 +616,11 @@ type writer struct {
 // stand writes text of zm's own that stands for the source at a position.
 func (w *writer) stand(s string, pos int, st Style) {
 	w.next = -1
+	n := w.b.Len()
 	w.add(s, pos, st)
+	if w.b.Len() == n { // left out
+		return
+	}
 	k := len(w.p.Spans) - 1
 	w.p.Spans[k].Fixed = true
 	w.next = w.p.Spans[k].Src + 1
@@ -542,6 +629,10 @@ func (w *writer) stand(s string, pos int, st Style) {
 // add writes text that starts at a position in the body. A position below 0
 // means that the source has no such text.
 func (w *writer) add(s string, pos int, st Style) {
+	if h := w.r.web; h != nil {
+		s, pos = w.arrives(s, pos)
+		st |= h.cur().st
+	}
 	if s == "" {
 		return
 	}
@@ -565,6 +656,9 @@ func (w *writer) add(s string, pos int, st Style) {
 func (w *writer) last() int32 {
 	if k := len(w.p.Spans); k > 0 {
 		return max(w.p.Spans[k-1].Src, w.next-1)
+	}
+	if w.r.web != nil {
+		return int32(w.r.web.pos + w.r.base)
 	}
 	return w.r.Starts[w.p.From]
 }
@@ -611,7 +705,11 @@ func (w *writer) node(n ast.Node, st Style) {
 		if n.HardLineBreak() {
 			w.add("\n", n.Segment.Stop, st)
 		} else if n.SoftLineBreak() {
-			w.add(" ", n.Segment.Stop, st)
+			s := " "
+			if w.r.web != nil { // as GitHub does in descriptions
+				s = "\n"
+			}
+			w.add(s, n.Segment.Stop, st)
 		}
 	case *ast.String:
 		w.add(string(n.Value), -1, st)
@@ -644,6 +742,9 @@ func (w *writer) node(n ast.Node, st Style) {
 		w.children(n, st)
 		w.address(w.b.String()[from:], n.Destination, n.Title, st)
 	case *ast.Image:
+		if w.r.web != nil && n.FirstChild() == nil {
+			return
+		}
 		w.stand("Image: ", n.Pos(), st|Dim)
 		from := w.b.Len()
 		w.children(n, st)
@@ -651,6 +752,14 @@ func (w *writer) node(n ast.Node, st Style) {
 	case *ast.AutoLink:
 		w.add(string(n.Label(src)), n.Pos(), st|Accent)
 	case *ast.RawHTML:
+		if w.r.web != nil {
+			var ls []span
+			for i := 0; i < n.Segments.Len(); i++ {
+				ls = append(ls, span{n.Segments.At(i).Start, n.Segments.At(i).Stop})
+			}
+			w.r.spans(ls)
+			return
+		}
 		for i := 0; i < n.Segments.Len(); i++ {
 			s := n.Segments.At(i)
 			w.add(strings.ReplaceAll(string(s.Value(src)), "\n", " "), s.Start, st|Dim)
@@ -670,6 +779,9 @@ func (w *writer) node(n ast.Node, st Style) {
 }
 
 func (w *writer) address(shown string, dest, title []byte, st Style) {
+	if w.r.web != nil {
+		return
+	}
 	d := string(util.ResolveEntityNames(util.UnescapePunctuations(slices.Clone(dest))))
 	s := ""
 	if d != shown && d != "mailto:"+shown {

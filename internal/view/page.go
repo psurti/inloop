@@ -84,6 +84,8 @@ func isMarkdown(p string) bool {
 func (f *file) noPage() string {
 	special := func(v doc.Version) bool { return v.Mode == "120000" || v.Mode == "160000" }
 	switch {
+	case f.described:
+		return ""
 	case f.message || !isMarkdown(f.Path):
 		return "Only Markdown files have pages"
 	case f.Group == doc.Conflicted:
@@ -141,7 +143,10 @@ func (f *file) advance() bool {
 	return true
 }
 
-const preparing = "Preparing the page. Press v again to stop"
+const (
+	preparing    = "Preparing the page. Press v again to stop"
+	otherVersion = "There is no other version of this file"
+)
 
 // togglePage switches a file between its diff and a page.
 func (a *App) togglePage(fi int) {
@@ -150,10 +155,16 @@ func (a *App) togglePage(fi int) {
 	case f.md.paged:
 		a.change([]int{fi}, func() { f.md.paged, f.md.next = false, nil })
 		a.msg = "Diff"
+		if f.described {
+			a.msg = "The original text"
+		}
 		return
 	case f.md.next != nil:
 		f.md.next = nil
 		a.msg = "The file stays a diff"
+		if f.described {
+			a.msg = "The original text stays"
+		}
 		return
 	}
 	if why := f.noPage(); why != "" {
@@ -183,7 +194,7 @@ func (a *App) togglePages(fi int) {
 	case a.W < 100:
 		a.msg = "Two pages need 100 columns"
 	case f.only() >= 0:
-		a.msg = "There is no other version of this file"
+		a.msg = otherVersion
 	case !f.md.paged: // it is still being prepared
 		f.md.next.two = !f.md.next.two
 		a.msg = preparing
@@ -215,9 +226,13 @@ func source(t *doc.Text, side int) (string, []int32) {
 	return b.String(), us
 }
 
-func (a *App) readSide(t *doc.Text, side int) (*version, error) {
+func (a *App) readSide(f *file, t *doc.Text, side int) (*version, error) {
 	s, us := source(t, side)
-	d, err := a.helper.Read(s)
+	read := a.helper.Read
+	if f.described {
+		read = a.helper.Describe
+	}
+	d, err := read(s)
 	if err != nil {
 		return nil, err
 	}
@@ -246,7 +261,11 @@ func (a *App) refuse(f *file, err error) {
 		f.md.paged = false
 	}
 	f.md.next = nil
-	a.msg, a.noted = "The page of "+f.Path+" could not be made: "+err.Error(), a.refreshing
+	name := f.Path
+	if f.described {
+		name = "the description"
+	}
+	a.msg, a.noted = "The page of "+name+" could not be made: "+err.Error(), a.refreshing
 }
 
 // schedulePages starts reading, drawing and colouring for pages.
@@ -261,7 +280,7 @@ func (a *App) schedulePages(order func(func(int) bool)) {
 			f.md.parsed.reading[side] = true
 			t := f.text
 			a.background(func() {
-				v, err := a.readSide(t, side)
+				v, err := a.readSide(f, t, side)
 				a.post(func() {
 					if gen != a.gen || f.text != t {
 						return
@@ -439,7 +458,7 @@ func (a *App) readNext(w *swap, to map[int]int, tries int) bool {
 	a.background(func() {
 		var wg sync.WaitGroup
 		for i := range js {
-			wg.Go(func() { js[i].v, js[i].err = a.readSide(ts[i], js[i].side) })
+			wg.Go(func() { js[i].v, js[i].err = a.readSide(js[i].n, ts[i], js[i].side) })
 		}
 		wg.Wait()
 		a.post(func() {
@@ -486,7 +505,8 @@ func (f *file) layoutPage(c config, L *fileLayout, add func(vrow)) {
 	for _, s := range f.sides(two) {
 		v := f.md.parsed.docs[s]
 		p.docs[s] = v
-		p.lines[s] = v.Layout(w, func(src string, w int) *page.Drawing { return drawing(page.Want{Src: src, W: w, Cell: c.cell}) })
+		open := func(s int32) bool { return f.unfolded || f.sects[s] }
+		p.lines[s] = v.Fold(w, open, func(src string, w int) *page.Drawing { return drawing(page.Want{Src: src, W: w, Cell: c.cell}) })
 		p.rowOf[s] = make([]int32, len(p.lines[s].All))
 		p.setSigns(f.text, s)
 	}
@@ -554,6 +574,9 @@ func (f *file) layoutPage(c config, L *fileLayout, add func(vrow)) {
 
 // noText stands for a page without any part.
 const noText = -2
+
+// endRow is the blank row after a description.
+const endRow = -3
 
 // starts gives the first row with text of each part.
 func (p *pageRows) starts(side int) []int {
@@ -655,6 +678,22 @@ func (p *pageRows) find(q place) int {
 		u, off := p.key(side, i)
 		return u > q.unit || u == q.unit && off > q.off
 	}) - 1
+	if p.docs[side].Described && q.kind == kCode {
+		// The line of text may begin with a tag or a sign that has no row.
+		n := k + 1
+		for n < len(ls) && ls[n].Blank {
+			n++
+		}
+		if n < len(ls) {
+			on := int32(-1)
+			if k >= 0 {
+				on, _ = p.key(side, k)
+			}
+			if u, _ := p.key(side, n); u == q.unit && on != u {
+				k = n
+			}
+		}
+	}
 	if k < 0 {
 		return int(p.rowOf[side][0])
 	}

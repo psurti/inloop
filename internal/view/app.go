@@ -326,10 +326,10 @@ func (a *App) open(d *document) {
 	a.doc = d
 	a.loading, a.painting = 0, 0
 	a.side, a.pick = 1, nil
+	a.lay = nil // it belongs to the document before
 	a.closeSearch()
 	wraps.Clear()
 	drawings.Clear()
-	a.lay = nil
 	a.relayout(place{}, 0)
 	a.cur, a.top = 0, 0
 }
@@ -893,6 +893,7 @@ func (a *App) swap(w *swap, tries int) {
 		n.collapsed, n.wanted = f.collapsed, f.wanted
 		if n.hasText() && f.hasText() && n.text.Buf == f.text.Buf {
 			n.text, n.expand, n.colours, n.shade = f.text, f.expand, f.colours, f.shade
+			n.sects = f.sects
 			n.md.parsed = f.md.parsed
 			n.md.parsed.reading, n.md.parsed.colouring = [2]bool{}, [2][2]bool{}
 		}
@@ -904,6 +905,7 @@ func (a *App) swap(w *swap, tries int) {
 	w.install()
 	a.doc = next
 	a.lay = nil
+	a.unfold(a.searching)
 	if hadPlace {
 		p = follow(old, next, to, p)
 	}

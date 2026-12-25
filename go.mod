@@ -11,6 +11,7 @@ require (
 	github.com/yuin/goldmark v1.8.8
 	github.com/zkrebbekx/go-mermaid v0.4.3
 	golang.org/x/image v0.49.0
+	golang.org/x/net v0.65.0
 )
 
 require (
@@ -21,6 +22,6 @@ require (
 	github.com/srwiley/oksvg v0.1.0 // indirect
 	github.com/srwiley/rasterx v0.0.0-20261128041338-3ef3aeed05cd // indirect
 	golang.org/x/sys v0.51.0 // indirect
-	golang.org/x/term v0.46.0 // indirect
+	golang.org/x/term v0.49.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
 )

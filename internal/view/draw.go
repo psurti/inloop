@@ -305,7 +305,10 @@ func (a *App) drawRow(f *Frame, x, y, w, fi int, r *vrow, in int, c look) {
 		s := fmt.Sprintf("   \u22ef  %d unchanged lines", r.b-r.a)
 		if r.kind == kInfo {
 			st.BG, s = bgMain, ""
-			if r.unit == noText {
+			if r.unit == endRow {
+			} else if r.unit == noText && d.described {
+				s = "   It has no visible description. v shows the original text"
+			} else if r.unit == noText {
 				s = "   This version has no text"
 				if r.change {
 					s = "-" + s[1:]
@@ -533,7 +536,7 @@ func (a *App) drawCode(f *Frame, x, y, cols int, d *file, r *vrow, l int32, side
 	k := sort.Search(len(sp), func(i int) bool { return int(sp[i]>>4) > from }) - 1
 	s0, s1 := d.differs(r.unit, side)
 	var ms [][2]int // only the part on this row is searched
-	if a.query != "" && !d.message {
+	if a.query != "" && (!d.message || d.described) {
 		b := max(0, from-4*len(a.query))
 		for b < from && !utf8.RuneStart(s[b]) {
 			b++
@@ -767,7 +770,7 @@ func (a *App) helpLines() []help {
 		{"{  }, or drag its edge", "narrower, wider sidebar"}, {"Tab", "between sidebar and diff"},
 		{"/  Ctrl+S  Ctrl+R", "search; again for next, previous"},
 		{"f", "changed lines or full files"}, {"s", "side by side or unified; on a page, one or two"},
-		{"v", "a Markdown file as a rendered page, or its diff"},
+		{"v", "a page of a Markdown file or description, or its text"},
 		{"R", "resolve the conflicts of a file"},
 		{"t", "colours: tree-sitter or TextMate"}, {"r", "refresh"},
 		{"Esc  Ctrl+G", "close what is open"}, {"?", "this help"}, {"q", "quit"},
@@ -784,7 +787,7 @@ func (a *App) helpLines() []help {
 	}
 	return append(append(move, []help{
 		{"n  p", "next, previous change"}, {"]  [", "next, previous file"},
-		{"Enter  c", "collapse or expand a file, all files"}, {"e  E", "more context below, above"},
+		{"Enter  c", "collapse or expand a file or section, all files"}, {"e  E", "more context below, above"},
 		{"Left  Right, Ctrl+B Ctrl+F", "old side, new side"}, {"o  Esc Enter", "open the file in your editor"},
 		{"m, or drag", "start selecting lines"}, {"y  Esc w", "copy the selected lines"},
 		{"Y", "copy the path or commit identifier"},

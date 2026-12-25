@@ -27,7 +27,22 @@ os.mkdir(R); git('init','-q','-b','main'); ids=[]
 for i in range(3):
     open(R+'/a.go','w').write(''.join(f'line {k}\n' if k%(9-i) else f'// version {i}\n' for k in range(90))); git('add','.'); git('commit','-qm',f'number {i}'); ids.append(git('rev-parse','HEAD'))
 git('remote','add','origin','git@github.com:acme/app.git')
-def pr(n,title,base,head): return dict(number=n,title=title,author={'login':'octocat'},body='Words \u65e5\u672c\r\nand more',url=f'https://github.com/acme/app/pull/{n}',baseRefName='main',headRefName='topic',baseRefOid=base,headRefOid=head,isDraft=n==2,createdAt='2026-12-01T10:00:00Z')
+BODY='''Words \u65e5\u672c\r
+and more
+
+<details>
+<summary>Folded \u65e5\u672c notes</summary>
+<blockquote><ul><li>In a <b>list</b> \U0001f44d\U0001f3fd</li><li><code>two</code></li></ul></blockquote>
+
+```go
+func main() {}
+```
+
+</details>
+
+<table><tr><th>Name</th><th>Size</th></tr><tr><td>one</td><td>2</td></tr></table>
+'''
+def pr(n,title,base,head): return dict(number=n,title=title,author={'login':'octocat'},body=BODY,url=f'https://github.com/acme/app/pull/{n}',baseRefName='main',headRefName='topic',baseRefOid=base,headRefOid=head,isDraft=n==2,createdAt='2026-12-01T10:00:00Z')
 json.dump([pr(3,'Not here yet',ids[0],'1'*40),pr(2,'Wide \u65e5\u672c title',ids[1],ids[2]),pr(1,'First',ids[0],ids[1])],open(T+'/list','w'))
 tool('gh',f'case "$*" in *review-requested*) echo \'[{{"number":1}}]\';; *) cat {T}/list;; esac\n')
 tool('ssh',f'if (: </dev/tty) 2>/dev/null; then echo {ASK} >/dev/tty; read x </dev/tty; fi\necho "git@github.com: Permission denied (publickey)." >&2\nexit 255\n')
@@ -42,6 +57,9 @@ for apple in (True,False):
     r.read(.5); see('Not here yet'); see('review')
     r.key('\r',1); see('Permission denied')
     r.key('3'); r.key('\x0e'); r.key('\r',1); see('This is a draft')
+    see('\u25b8 Folded'); see('Name \u2502 Size')
+    r.key('/Folded\r',.3); r.key('\r',.3); see('\u25be Folded'); see('In a list'); r.key('v',.3); see('<summary>'); r.key('v',.3); see('In a list')
+    r.key('/func',.3); see('func main'); r.key('\x07',.3); r.key('\x1b[H',.3)
     r.key(']',.4); see('version 2'); r.key('1'); r.key('\r',.4); r.key('3',.4); see('version 2'); r.key('3',.3); see('First')
     r.key('\x07\x07q'); e=r.end(); bad+=len(wrong)
     if wrong or e: print('review',apple,w,h,'wrong',wrong,'exit',e); bad+=bool(e)

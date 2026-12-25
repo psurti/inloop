@@ -311,6 +311,9 @@ func (a *App) openPull(p github.Pull) {
 	})
 }
 
+// descriptionPath stands for a description among the files. No file can have it.
+const descriptionPath = "\x00description"
+
 func pullDoc(p github.Pull, c *git.Comparison) *document {
 	d := &document{title: "#" + strconv.Itoa(p.Number), compare: c, pull: &p}
 	head := "pull request #" + strconv.Itoa(p.Number) + "\nAuthor: " + p.Author +
@@ -323,12 +326,19 @@ func pullDoc(p github.Pull, c *git.Comparison) *document {
 		head += "This pull request changes no files.\n"
 	}
 	body := strings.TrimSpace(p.Body)
+	about := ""
 	if body == "" {
-		body = "It has no description."
+		about = "It has no description.\n\n"
 	}
 	m := &file{File: &doc.File{}, message: true, loaded: true, meta: strings.Count(head, "\n")}
-	m.text = doc.Plain(head + "\n" + p.Title + "\n\n" + body + "\n\n")
+	m.text = doc.Plain(head + "\n" + p.Title + "\n\n" + about)
 	d.files = []*file{m}
+	if body != "" {
+		t := &file{File: &doc.File{Path: descriptionPath, Status: 'A'}, message: true, described: true, loaded: true, meta: -2}
+		t.text = doc.Plain(body + "\n")
+		t.md.paged = true // until it is ready, a row says so
+		d.files = append(d.files, t)
+	}
 	for _, f := range c.Files {
 		d.files = append(d.files, newFile(f))
 	}

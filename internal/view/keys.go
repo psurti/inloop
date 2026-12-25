@@ -181,7 +181,12 @@ func (a *App) common(k string) bool {
 		}
 	case "s":
 		if !a.none() {
-			if f, _, fi := a.row(a.cur); f.md.paged || f.md.next != nil {
+			f, _, fi := a.row(a.cur)
+			if f.described {
+				a.msg = otherVersion
+				break
+			}
+			if f.md.paged || f.md.next != nil {
 				a.togglePages(fi)
 				break
 			}
@@ -277,14 +282,18 @@ func (a *App) page(n int) {
 
 func (a *App) nextFile(n int) {
 	fi, _, _ := a.locate(a.cur)
+	to := fi + n
 	if n < 0 && a.cur > a.tops[fi] {
-		n = 0
+		to = fi
 	}
-	if fi+n < 0 || fi+n >= len(a.lay) {
+	if to >= 0 && to < len(a.lay) && a.doc.files[to].described { // it is no file
+		to += n
+	}
+	if to < 0 || to >= len(a.lay) {
 		a.msg = map[int]string{1: "This is the last file", -1: "This is the first file"}[n]
 		return
 	}
-	a.rowTo(fi + n)
+	a.rowTo(to)
 }
 
 func (a *App) nextChange(dir int) {
@@ -320,6 +329,9 @@ func (a *App) nextChange(dir int) {
 // enter collapses or expands a file, or shows more lines in a gap.
 func (a *App) enter() {
 	f, r, fi := a.row(a.cur)
+	if f.described && !a.searching {
+		a.toggleSection(fi, r)
+	}
 	if f.message {
 		return
 	}
@@ -328,6 +340,19 @@ func (a *App) enter() {
 		return
 	}
 	a.toggle(fi)
+}
+
+// toggleSection folds or unfolds the section whose title is on a row.
+func (a *App) toggleSection(fi int, r *vrow) {
+	f := a.doc.files[fi]
+	if r.kind != kPage {
+		return
+	}
+	p := a.lay[fi].page
+	l := p.lines[1].All[r.b]
+	if s := p.docs[1].Parts[l.Part].Title; s != 0 && !l.Blank {
+		a.change([]int{fi}, func() { f.open(s, !f.sects[s]) })
+	}
 }
 
 func (a *App) toggle(fi int) {
@@ -518,6 +543,9 @@ func (a *App) click(x, y int) {
 	case r.kind == kGap:
 		a.expand(true)
 	case r.kind == kCode || r.kind == kPage:
+		if f.described && !a.searching {
+			a.toggleSection(fi, r)
+		}
 		a.selecting = true
 		a.schedule()
 	}

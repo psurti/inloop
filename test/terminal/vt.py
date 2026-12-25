@@ -64,7 +64,7 @@ class VT:
         s.buf=s.buf[p:]
     def esc(s,k,m):
         if k=='\x1b7': s.sv=(s.x,s.y); return
-        if k=='\x1b8': s.x,s.y=s.sv; s.wrap=False; return
+        if k=='\x1b8': s.x,s.y=min(s.sv[0],s.w-1),min(s.sv[1],s.h-1); s.wrap=False; return # the window can be smaller now
         if k=='\x1bM':
             if s.y==s.top: s.down(1)
             else: s.y-=1

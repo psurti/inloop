@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"zm/internal/doc"
 	"zm/internal/git"
@@ -325,7 +326,14 @@ func pullDoc(p github.Pull, c *git.Comparison) *document {
 	if len(c.Files) == 0 {
 		head += "This pull request changes no files.\n"
 	}
-	body := strings.TrimSpace(p.Body)
+	body := strings.TrimRightFunc(p.Body, unicode.IsSpace)
+	for { // the indentation of the first line has a meaning
+		first, rest, more := strings.Cut(body, "\n")
+		if !more || strings.TrimSpace(first) != "" {
+			break
+		}
+		body = rest
+	}
 	about := ""
 	if body == "" {
 		about = "It has no description.\n\n"

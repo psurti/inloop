@@ -382,6 +382,27 @@ func TestDescriptionCopies(t *testing.T) {
 	})
 }
 
+func TestDescriptionKeepsPlaceInHTML(t *testing.T) {
+	eachWidth(t, func(t *testing.T, w int) {
+		d, _, _ := describe(t, "<h2>v1.3.0</h2>\n<h2>Changed</h2>\n<p>Some words</p>\n\nCommands:\n- `rebase` it\n", w, 24)
+		for _, s := range []string{"v1.3.0", "Changed", "Some words", "Commands", "it"} {
+			d.goTo(s)
+			d.press("v")
+			d.on(s)
+			d.press("v")
+			d.on(s)
+		}
+	})
+}
+
+func TestDescriptionKeepsIndentation(t *testing.T) {
+	d, _, _ := describe(t, " \r\n\r\n  - one\r\n  - two\r\n\r\n", 60, 24)
+	f := d.doc.files[1]
+	if s := strings.ReplaceAll(f.text.Buf, "\r", ""); s != "  - one\n  - two\n" {
+		t.Errorf("the description is %q", s)
+	}
+}
+
 func TestDescriptionIsNoFile(t *testing.T) {
 	eachWidth(t, func(t *testing.T, w int) {
 		d, _, _ := describe(t, about, w, 24)

@@ -152,16 +152,22 @@ func (r *reader) read() *Doc {
 		}
 		return ast.WalkContinue, nil
 	})
+	if r.web != nil {
+		r.findEnds(root)
+	}
 	top := int32(0)
 	for n := root.FirstChild(); n != nil; n = n.NextSibling() {
 		if l, ok := n.(*east.FootnoteList); ok {
 			if r.web != nil {
+				r.web.pos = len(r.body)
 				r.closeTo(0)
 				r.flush()
 			}
 			for c := l.FirstChild(); c != nil; c = c.NextSibling() {
 				top++
+				leave := r.note(max(0, c.Pos()))
 				r.block(c, top)
+				leave()
 			}
 			continue
 		}
@@ -169,6 +175,7 @@ func (r *reader) read() *Doc {
 		r.block(n, top)
 	}
 	if r.web != nil {
+		r.web.pos = len(r.body)
 		r.closeTo(0)
 		r.flush()
 	}
@@ -273,14 +280,25 @@ func (r *reader) emit(p Part, top int32, follows bool) {
 		}
 		p.Rest = append(p.Rest, b.rest)
 	}
-	r.know(int(p.From), int(p.To))
+	if r.web == nil || p.To == p.From+1 { // otherwise its blocks have done so, and a footnote can stand between them
+		r.know(int(p.From), int(p.To))
+	}
 	r.Parts = append(r.Parts, p)
 }
 
 func (r *reader) inside(b box, n ast.Node, top int32) {
 	if r.web != nil {
-		leave := r.enter(r.endOf(n))
+		if _, ok := n.(*ast.ListItem); ok && r.web.cur().pre { // opened in the item before
+			r.block(n, top)
+			return
+		}
+		limit := r.endOf(n)
 		first := r.lineOf(max(0, n.Pos()))
+		if r.web.skip >= limit && r.web.skip > r.startOf(n) {
+			r.know(first, r.lineOf(limit-1)+1)
+			return
+		}
+		leave := r.enter(n, limit)
 		r.know(first, first+1) // its sign can stand alone
 		if len(r.boxes) >= deepest {
 			for c := n.FirstChild(); c != nil; c = c.NextSibling() {
@@ -289,17 +307,19 @@ func (r *reader) inside(b box, n ast.Node, top int32) {
 			leave()
 			return
 		}
-		defer func(n int) { r.boxes = r.boxes[:n] }(len(r.boxes))
 		r.boxes = append(r.boxes, b)
 		own := len(r.boxes)
 		for c := n.FirstChild(); c != nil; c = c.NextSibling() {
 			r.block(c, top)
 		}
-		leave()
+		if !leave() {
+			return
+		}
 		r.web.gap = gapAsRead
 		if !r.boxes[own-1].used && r.web.skip <= r.startOf(n) {
 			r.emit(Part{From: int32(first), To: int32(first + 1), Spans: []Span{{Src: r.Starts[first]}}}, top, false)
 		}
+		r.boxes = r.boxes[:own-1]
 		return
 	}
 	r.boxes = append(r.boxes, b)
@@ -327,7 +347,15 @@ func (r *reader) block(n ast.Node, top int32) {
 		if r.webBlock(n, top) {
 			return
 		}
-		defer func(limit int) { r.web.limit = limit }(r.web.limit)
+		defer func(limit int) {
+			r.web.limit = limit
+			if later := r.web.later; len(later) > 0 {
+				r.web.later = nil
+				for _, name := range later {
+					r.end(name, r.web.pos)
+				}
+			}
+		}(r.web.limit)
 		r.web.limit = r.endOf(n)
 	}
 	switch n := n.(type) {
@@ -423,19 +451,24 @@ func (r *reader) quote(n *ast.Blockquote, top int32) {
 	bar := Piece{"\u258c ", Dim}
 	if p, ok := n.FirstChild().(*ast.Paragraph); ok && p.Lines().Len() > 0 {
 		s := p.Lines().At(0)
-		if a, ok := alerts[strings.ToUpper(strings.TrimSpace(string(s.Value(r.body))))]; ok {
+		if a, ok := alerts[strings.ToUpper(strings.TrimSpace(string(s.Value(r.body))))]; ok && (r.web == nil || r.web.skip <= s.Start) {
 			bar.St = a.St
+			leave := func() bool { return true }
 			if r.web != nil {
 				if len(r.boxes) >= deepest {
 					r.inside(box{}, n, top)
 					return
 				}
-				defer r.enter(r.endOf(n))()
+				leave = r.enter(n, r.endOf(n))
 			}
+			own := len(r.boxes)
 			r.boxes = append(r.boxes, box{first: bar, rest: bar})
 			l := r.lineOf(s.Start)
 			r.emit(Part{From: int32(l), To: int32(l + 1), Text: a.S, Spans: []Span{{Src: int32(s.Start + r.base), St: a.St | Bold}}}, top, false)
-			if p.Lines().Len() > 1 {
+			if p.Lines().Len() > 1 && r.web != nil {
+				r.web.skip = max(r.web.skip, p.Lines().At(1).Start) // the line that names the kind
+				r.block(p, top)
+			} else if p.Lines().Len() > 1 {
 				rest := r.inline(p, Part{From: int32(l + 1), To: int32(r.lineOf(p.Lines().At(p.Lines().Len()-1).Start) + 1)}, 0)
 				cut := sort.Search(len(rest.Spans), func(i int) bool { return rest.Spans[i].Src >= r.Starts[l+1] })
 				if cut < len(rest.Spans) { // leave out the line that names the kind
@@ -450,7 +483,9 @@ func (r *reader) quote(n *ast.Blockquote, top int32) {
 			for c := p.NextSibling(); c != nil; c = c.NextSibling() {
 				r.block(c, top)
 			}
-			r.boxes = r.boxes[:len(r.boxes)-1]
+			if leave() {
+				r.boxes = r.boxes[:own]
+			}
 			return
 		}
 	}
@@ -577,7 +612,9 @@ func (r *reader) leftovers() {
 		for k < len(r.known) && (!r.known[k] || empty) && !r.blank(k) {
 			k++
 		}
+		leave := r.note(int(r.Starts[i]) - r.base)
 		r.typed(Source, i, k, top)
+		leave()
 		top--
 		i = k - 1
 	}
@@ -591,7 +628,7 @@ func (r *reader) inline(n ast.Node, p Part, st Style) Part {
 		old := h.w
 		h.w = w
 		h.fixed++
-		leave := r.enter(h.limit)
+		leave := r.enter(n, h.limit)
 		w.children(n, st)
 		leave()
 		h.w = old
@@ -744,6 +781,9 @@ func (w *writer) node(n ast.Node, st Style) {
 	case *ast.Image:
 		if w.r.web != nil && n.FirstChild() == nil {
 			return
+		}
+		if w.r.web != nil {
+			w.apart()
 		}
 		w.stand("Image: ", n.Pos(), st|Dim)
 		from := w.b.Len()

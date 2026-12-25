@@ -689,7 +689,7 @@ func (p *pageRows) find(q place) int {
 			if k >= 0 {
 				on, _ = p.key(side, k)
 			}
-			if u, _ := p.key(side, n); u == q.unit && on != u {
+			if u, _ := p.key(side, n); u == q.unit && (on != u || ls[k].Blank) {
 				k = n
 			}
 		}

@@ -2,10 +2,13 @@ package page
 
 import (
 	"bytes"
+	"slices"
+	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/yuin/goldmark/ast"
+	east "github.com/yuin/goldmark/extension/ast"
 	"golang.org/x/net/html"
 )
 
@@ -16,18 +19,28 @@ const deepest = 20
 // web is the state of the reader in a description, where HTML tags mean
 // something. They act at their place in the text, on what follows.
 type web struct {
-	w     *writer // collects the text of the next part
-	open  []elem  // innermost last
-	floor int     // elements before this one began outside the Markdown item or quote
-	limit int     // where that item or quote ends
-	fixed int     // above 0 in a Markdown heading or cell, which cannot be divided
-	skip  int     // everything before this position is left out
-	at    int     // how far a <pre> has been read
-	pos   int     // where the reader is
-	none  map[string]int
-	top   int32
-	sects int32
-	gap   gap
+	w      *writer // collects the text of the next part
+	open   []elem  // innermost last
+	floor  int     // elements before this one began outside the Markdown item or quote
+	frames []frame
+	later  []string          // end tags in a heading that end something around it
+	limit  int               // where that item or quote ends
+	fixed  int               // above 0 in a Markdown heading or cell, which cannot be divided
+	skip   int               // everything before this position is left out
+	at     int               // how far a <pre> has been read
+	pos    int               // where the reader is
+	ends   map[string][]span // the end tags of some elements
+	top    int32
+	sects  int32
+	gap    gap
+	gone   []span // what is left out, or shown as code
+	marks  []mark
+}
+
+// mark says which sections are open from a position on.
+type mark struct {
+	pos   int
+	sects []int32
 }
 
 type gap uint8 // before the next part
@@ -73,7 +86,7 @@ var blocks = map[string]bool{
 func Describe(src []byte) *Doc {
 	r := newReader(src)
 	r.Described = true
-	r.web = &web{none: map[string]int{}}
+	r.web = &web{ends: map[string][]span{}}
 	r.web.w = &writer{r: r}
 	return r.read()
 }
@@ -135,29 +148,138 @@ func (r *reader) startOf(n ast.Node) int {
 }
 
 func (r *reader) endOf(n ast.Node) int {
-	if s := n.NextSibling(); s != nil {
-		if e := r.startOf(s); e > r.startOf(n) { // footnotes stand elsewhere
+	if _, ok := n.(*east.Footnote); ok { // the next one can stand anywhere
+		return max(bottom(n), r.startOf(n))
+	}
+	// A footnote can end with a link back, which is no block.
+	if s := n.NextSibling(); s != nil && s.Type() == ast.TypeBlock {
+		if e := r.startOf(s); e > r.startOf(n) {
 			return min(e, r.web.limit)
 		}
 	}
 	return r.web.limit
 }
 
-// enter begins a Markdown item, quote, heading or cell. What tags open inside
-// ends with it.
-func (r *reader) enter(limit int) (leave func()) {
+// bottom gives the end of the last line in a block.
+func bottom(n ast.Node) int {
+	end := 0
+	if l := n.Lines(); l != nil && l.Len() > 0 {
+		end = l.At(l.Len() - 1).Stop
+	}
+	if b, ok := n.(*ast.HTMLBlock); ok && b.HasClosure() {
+		end = max(end, b.ClosureLine.Stop)
+	}
+	for c := n.FirstChild(); c != nil && c.Type() == ast.TypeBlock; c = c.NextSibling() {
+		end = max(end, bottom(c))
+	}
+	return end
+}
+
+// mark notes that other sections are open from a position on.
+func (r *reader) mark(pos int, sects []int32) {
+	r.web.marks = append(r.web.marks, mark{pos, sects})
+}
+
+// note goes to a footnote, which is read after everything else, and gives the
+// way back. The footnote belongs to the sections around the place where it is
+// written.
+func (r *reader) note(from int) (leave func()) {
 	h := r.web
 	if h == nil {
 		return func() {}
 	}
-	floor, old := h.floor, h.limit
+	h.pos, h.at, h.skip = from, 0, 0
+	for _, g := range h.gone {
+		if g.from <= from && from < g.to {
+			h.skip = g.to
+		}
+	}
+	e := elem{boxes: len(r.boxes)}
+	last := 0
+	for _, m := range h.marks { // those in footnotes are not in order
+		if last <= m.pos && m.pos <= max(from, h.skip) {
+			last, e.sects = m.pos, m.sects
+		}
+	}
+	h.push(e)
+	h.gap = gapAsRead
+	return func() { r.closeTo(len(h.open) - 1) }
+}
+
+// frame is a Markdown item, quote, heading or cell that is being read.
+type frame struct {
+	floor int  // how many elements were open before it
+	quote bool // it is a quote
+	table bool // it is a table or a cell of one
+	ended bool // an end tag inside has ended it, with an element around it
+}
+
+// enter begins a Markdown item, quote, heading or cell. What tags open inside
+// ends with it. Leaving gives false if an end tag has ended it before.
+func (r *reader) enter(n ast.Node, limit int) (leave func() bool) {
+	h := r.web
+	if h == nil {
+		return func() bool { return true }
+	}
+	floor, old, k := h.floor, h.limit, len(h.frames)
+	_, quote := n.(*ast.Blockquote)
+	table := false
+	switch n.(type) {
+	case *east.Table, *east.TableCell:
+		table = true
+	}
+	h.frames = append(h.frames, frame{len(h.open), quote, table, false})
 	h.floor, h.limit = len(h.open), limit
-	return func() {
+	return func() bool {
+		h.limit = old
+		ended := h.frames[k].ended
+		h.frames = h.frames[:k]
+		if ended {
+			return false
+		}
 		r.closeTo(h.floor)
 		if !h.oneLine() {
 			r.flush()
 		}
-		h.floor, h.limit = floor, old
+		h.floor = floor
+		return true
+	}
+}
+
+// outer finds the element around the present Markdown item or quote that an
+// end tag ends, or -1.
+func (h *web) outer(name string) int {
+	stop := []string{"table"}
+	switch name {
+	case "table", "caption", "tr", "td", "th":
+	case "details", "summary", "blockquote":
+		stop = []string{"table", "caption", "td", "th"}
+	default:
+		return -1
+	}
+	i := len(h.open) - 1
+	for ; i >= 0 && h.open[i].name != name; i-- {
+		if slices.Contains(stop, h.open[i].name) {
+			return -1
+		}
+	}
+	for _, f := range h.frames {
+		if f.floor > i && !f.ended && (f.table || f.quote && name == "blockquote") {
+			return -1 // the tag does not reach out of a Markdown table, or belongs to the Markdown quote
+		}
+	}
+	return i
+}
+
+// leaveTo ends the Markdown items and quotes inside an element.
+func (h *web) leaveTo(i int) {
+	h.floor = 0
+	for k := range h.frames {
+		if f := &h.frames[k]; f.floor > i {
+			f.ended = true
+		} else if !f.ended {
+			h.floor = f.floor
+		}
 	}
 }
 
@@ -168,6 +290,9 @@ func (r *reader) webBlock(n ast.Node, top int32) bool {
 	if _, ok := n.(*ast.LinkReferenceDefinition); ok {
 		return false
 	}
+	if n.Type() == ast.TypeInline { // the link back from a footnote
+		return true
+	}
 	h.top = top
 	from, to := r.startOf(n), r.endOf(n)
 	know := func(to int) { r.know(r.lineOf(from), r.lineOf(max(from, to-1))+1) }
@@ -176,13 +301,21 @@ func (r *reader) webBlock(n ast.Node, top int32) bool {
 		know(to)
 		return true
 	case h.cur().pre: // Markdown after a blank line is still code
-		from = max(h.at, h.skip)
-		if from < to {
-			know(to)
-			r.tokens(string(r.body[from:to]), func(i int) int { return from + i })
+		start, end := max(h.at, h.skip), to
+		if _, ok := n.(*east.Table); !ok {
+			if e := h.endTag("pre", start, to); e > 0 {
+				end = e
+			}
 		}
-		h.at = max(h.at, to)
-		return true
+		if start < end {
+			r.know(r.lineOf(start), r.lineOf(end-1)+1)
+			h.gone = append(h.gone, span{start, end})
+			r.spans(r.within(n, start, end))
+		}
+		h.at = max(h.at, end)
+		if h.skip = max(h.skip, end); h.skip >= min(to, bottom(n)) { // the end tag can be in a footnote
+			return true
+		}
 	}
 	h.pos = max(h.pos, from)
 	switch n := n.(type) {
@@ -198,6 +331,9 @@ func (r *reader) webBlock(n ast.Node, top int32) bool {
 		for _, l := range ls {
 			r.know(r.lineOf(l.from), r.lineOf(max(l.from, l.to-1))+1)
 		}
+		if h.oneLine() {
+			r.space()
+		}
 		r.spans(ls)
 		if len(ls) > 0 {
 			h.at = max(h.at, ls[len(ls)-1].to)
@@ -211,31 +347,108 @@ func (r *reader) webBlock(n ast.Node, top int32) bool {
 			r.space()
 		}
 		h.w.children(n, 0)
-		if !h.oneLine() {
+		if h.cur().pre { // goes on after the paragraph
+			h.at = max(h.at, bottom(n))
+		} else if !h.oneLine() && h.cur().name != "tr" { // more cells can follow
 			r.flush()
 		}
 		return true
 	}
+	first, end := r.lineOf(from), r.lineOf(from)+1 // the sign of a list or quote
+	switch n.(type) {
+	case *ast.Heading: // it may hold nothing but tags
+		_, end = r.extent(n)
+		if end < len(r.Starts) && strings.Trim(r.line(end), "-=> \t") == "" { // underlined
+			end++
+		}
+	case *ast.CodeBlock:
+		_, end = r.extent(n)
+	case *ast.FencedCodeBlock:
+		if n.Lines().Len() > 0 {
+			_, end = r.extent(n)
+		}
+		if end < len(r.Starts) && fence(r.line(end)) {
+			end++
+		}
+	case *east.Table:
+		end++
+	}
 	if h.oneLine() {
+		r.know(first, end)
 		r.onLine(n)
 		return true
 	}
 	r.flush()
-	if _, ok := n.(*ast.Heading); ok { // it may hold nothing but tags
-		_, end := r.extent(n)
-		if end < len(r.Starts) && strings.Trim(r.line(end), "-=> \t") == "" { // underlined
-			end++
-		}
-		r.know(r.lineOf(from), end)
+	if _, ok := n.(*ast.Heading); ok {
+		r.know(first, end)
 	}
 	return false
+}
+
+// within gives the lines of a stretch without the signs and the indentation of
+// the Markdown quotes and items around a block.
+func (r *reader) within(n ast.Node, from, to int) []span {
+	var around []ast.Node
+	for p := n.Parent(); p != nil; p = p.Parent() {
+		switch p.(type) {
+		case *ast.Blockquote, *ast.ListItem, *east.Footnote:
+			around = append(around, p)
+		}
+	}
+	if len(around) == 0 {
+		return []span{{from, to}}
+	}
+	slices.Reverse(around)
+	var ls []span
+	for i := r.lineOf(from); from < to; i++ {
+		end := to
+		if i+1 < len(r.Starts) {
+			end = min(to, int(r.Starts[i+1])-r.base)
+		}
+		if from == int(r.Starts[i])-r.base {
+			from += indent(r.body[from:end], around)
+		}
+		ls = append(ls, span{from, end})
+		from = end
+	}
+	return ls
+}
+
+// indent gives the length of what quotes and items have before a line.
+func indent(s []byte, around []ast.Node) int {
+	i := 0
+	spaces := func(most int) {
+		for ; most > 0 && i < len(s); most-- {
+			if s[i] == '\t' {
+				most = min(most, 1) // it reaches at least as far
+			} else if s[i] != ' ' {
+				return
+			}
+			i++
+		}
+	}
+	for _, n := range around {
+		switch n := n.(type) {
+		case *ast.ListItem:
+			spaces(n.Offset)
+		case *east.Footnote:
+			spaces(4)
+		default:
+			old := i
+			spaces(3)
+			if i == len(s) || s[i] != '>' {
+				return old
+			}
+			i++
+			spaces(1)
+		}
+	}
+	return i
 }
 
 // onLine adds what a block says to the line of a cell or title.
 func (r *reader) onLine(n ast.Node) {
 	r.space()
-	from := r.startOf(n)
-	r.know(r.lineOf(from), r.lineOf(max(from, r.endOf(n)-1))+1)
 	switch n.(type) {
 	case *ast.Heading:
 		r.web.w.children(n, 0)
@@ -246,13 +459,13 @@ func (r *reader) onLine(n ast.Node) {
 			r.space()
 		}
 	default:
-		defer r.enter(r.endOf(n))()
+		defer r.enter(n, r.endOf(n))()
 		for c := n.FirstChild(); c != nil; c = c.NextSibling() {
 			if c.Type() == ast.TypeInline { // of a table's cell
 				r.web.w.children(n, 0)
 				return
 			}
-			r.webBlock(c, r.web.top)
+			r.block(c, r.web.top) // an end tag may have ended the line
 		}
 	}
 }
@@ -430,6 +643,7 @@ func (r *reader) start(name, value string, pos, after int) {
 	}
 	if name == "img" {
 		if v := strings.Join(strings.Fields(value), " "); v != "" {
+			h.w.apart()
 			h.w.stand("Image: ", pos, Dim)
 			h.w.stand(v, pos, 0)
 		}
@@ -446,6 +660,10 @@ func (r *reader) start(name, value string, pos, after int) {
 	}
 	switch name {
 	case "tr", "td", "th", "caption": // these mean nothing outside a table
+		if h.find("table") < 0 { // a cell can hold the present Markdown item
+			r.end("td", pos)
+			r.end("th", pos)
+		}
 		if h.find("table") < 0 {
 			return
 		}
@@ -453,7 +671,7 @@ func (r *reader) start(name, value string, pos, after int) {
 			r.start("tr", "", pos, after)
 		}
 	}
-	r.closeOpen("p", "li", "blockquote", "details", "summary", "td", "th", "table", "div")
+	r.endParagraph()
 	switch name { // these end what HTML lets authors leave open
 	case "li":
 		r.closeOpen("li", "ul", "ol", "blockquote", "details", "td", "th")
@@ -576,6 +794,12 @@ func (r *reader) end(name string, pos int) {
 	}
 	if i := h.find(name); i >= 0 {
 		r.closeTo(i)
+	} else if i = h.outer(name); i >= 0 && h.fixed > 0 {
+		h.later = append(h.later, name)
+		return
+	} else if i >= 0 {
+		h.leaveTo(i)
+		r.closeTo(i)
 	} else if name != "p" { // which stands for an empty paragraph
 		return
 	}
@@ -598,6 +822,20 @@ func (r *reader) closeOpen(name string, stop ...string) {
 	}
 }
 
+// endParagraph closes an open <p>. As each new block does so, none can stand
+// further out than the innermost block.
+func (r *reader) endParagraph() {
+	h := r.web
+	for i := len(h.open) - 1; i >= h.floor; i-- {
+		if n := h.open[i].name; n == "p" {
+			r.closeTo(i)
+			return
+		} else if _, ok := blocks[n]; ok {
+			return
+		}
+	}
+}
+
 // closeTo closes elements until n are left.
 func (r *reader) closeTo(n int) {
 	h := r.web
@@ -616,6 +854,9 @@ func (r *reader) closeTo(n int) {
 			}
 		}
 		h.open = h.open[:len(h.open)-1]
+		if e.own > 0 && e.name == "details" {
+			r.mark(h.pos, h.cur().sects)
+		}
 		if !e.plain && inlineStyle[e.name] == 0 && len(r.boxes) > e.boxes {
 			r.boxes = r.boxes[:e.boxes]
 		}
@@ -633,6 +874,13 @@ func (r *reader) sign(st Style) {
 	}
 }
 
+// apart keeps the word that zm puts before an image from touching other text.
+func (w *writer) apart() {
+	if s := w.b.String(); s != "" && !strings.ContainsAny(s[len(s)-1:], " \n([") {
+		w.add(" ", -1, 0)
+	}
+}
+
 func (r *reader) lineBreak(pos int) {
 	h := r.web
 	switch {
@@ -646,19 +894,65 @@ func (r *reader) lineBreak(pos int) {
 // leaveOut skips to the end tag, if there is one.
 func (r *reader) leaveOut(name string, from int) {
 	h := r.web
-	if h.none[name] == h.limit { // looked for before
-		return
+	if to := h.endTag(name, from, h.limit); to > 0 {
+		h.skip = to
+		h.gone = append(h.gone, span{from, to})
 	}
-	s := bytes.ToLower(r.body[min(from, h.limit):h.limit])
-	if len(s) == h.limit-from {
-		if i := bytes.Index(s, []byte("</"+name)); i >= 0 {
-			if k := bytes.IndexByte(s[i:], '>'); k >= 0 {
-				h.skip = from + i + k + 1
-				return
+}
+
+// endTag gives the end of the next end tag between two positions, or 0.
+func (h *web) endTag(name string, from, limit int) int {
+	ls := h.ends[name]
+	i := sort.Search(len(ls), func(i int) bool { return ls[i].from >= from })
+	if i < len(ls) && ls[i].to <= limit {
+		return ls[i].to
+	}
+	return 0
+}
+
+// findEnds notes the end tags of elements that Markdown does not divide. Those
+// in Markdown code and in comments are text, and must not hide anything.
+func (r *reader) findEnds(root ast.Node) {
+	h := r.web
+	add := func(from, to int) {
+		s := r.body[from:to]
+		for _, name := range []string{"script", "style", "pre"} {
+			k := 2 + len(name)
+			if len(s) <= k || s[1] != '/' || !strings.EqualFold(string(s[2:k]), name) || s[k] != '>' && s[k] != '/' && !space(s[k]) {
+				continue
+			}
+			if n := bytes.IndexByte(s, '>'); n > 0 {
+				h.ends[name] = append(h.ends[name], span{from, from + n + 1})
 			}
 		}
 	}
-	h.none[name] = h.limit
+	ast.Walk(root, func(n ast.Node, in bool) (ast.WalkStatus, error) {
+		if !in {
+			return ast.WalkContinue, nil
+		}
+		switch n := n.(type) {
+		case *ast.RawHTML: // one tag or comment
+			if l := n.Segments.Len(); l > 0 {
+				add(n.Segments.At(0).Start, n.Segments.At(l-1).Stop)
+			}
+		case *ast.HTMLBlock:
+			for i, end := r.startOf(n), bottom(n); i < end; i++ {
+				if bytes.HasPrefix(r.body[i:end], []byte("<!--")) {
+					k := bytes.Index(r.body[i:end], []byte("-->"))
+					if k < 0 {
+						break
+					}
+					i += k
+				} else if r.body[i] == '<' {
+					add(i, end)
+				}
+			}
+		}
+		return ast.WalkContinue, nil
+	})
+	for _, ls := range h.ends { // footnotes stand at the end of the tree
+		slices.SortFunc(ls, func(a, b span) int { return a.from - b.from })
+	}
 }
 
 // flush ends the present part.
@@ -761,6 +1055,7 @@ func (r *reader) webPart(p *Part) {
 		for i := range h.open {
 			if e := &h.open[i]; e.name == "details" && e.own == p.Title {
 				p.Sects = e.sects[:len(e.sects)-1]
+				r.mark(int(p.Spans[0].Src)-r.base, e.sects)
 			}
 		}
 	}
@@ -794,15 +1089,15 @@ func (w *writer) arrives(s string, pos int) (string, int) {
 				pos++
 			}
 		}
-	case b == "" || !e.pre && b[len(b)-1] == ' ':
-		t := strings.TrimLeft(s, " \n\t")
+	case b == "" || !e.pre && (b[len(b)-1] == ' ' || b[len(b)-1] == '\n'):
+		t := strings.TrimLeft(s, " \t")
+		if b == "" {
+			t = strings.TrimLeft(s, " \n\t")
+		}
 		if pos >= 0 {
 			pos += len(s) - len(t)
 		}
 		s = t
-	}
-	if len(w.p.Spans) == 0 {
-		w.p.From = w.r.LineAt(int32(max(pos, h.pos) + w.r.base))
 	}
 	return s, pos
 }

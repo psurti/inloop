@@ -35,11 +35,17 @@ class Z:
             s.read(.06)
             if s.dump()[1]: s.read(.08); return True
         return False
+    def cursor(s):
+        try: x,y=map(int,open(s.d+'.cur').read().split())
+        except (FileNotFoundError,ValueError): return None
+        got=(s.vt.x,s.vt.y) if s.vt.cur_vis else (-1,0)
+        return None if got==((x,y) if x>=0 else (-1,0)) else ('cursor',(x,y),got)
     def check(s):
         for _ in range(12):
             s.read(.04); want=s.dump()[2]; got=s.vt.rows(); bad=[i for i in range(len(want)) if i>=len(got) or want[i]!=got[i]]
-            if not bad: return []
-        return [(i,want[i],got[i] if i<len(got) else None) for i in bad]
+            cur=s.cursor()
+            if not bad and not cur: return []
+        return [(i,want[i],got[i] if i<len(got) else None) for i in bad]+[cur]*bool(cur)
     def key(s,k,t=.12): os.write(s.fd,k.encode()); s.read(t)
     def show(s,title=''): s.check(); print('=== '+title); print('\n'.join(s.vt.rows()))
     def row(s,x): return next((i for i,r in enumerate(s.vt.rows()) if x in r),-1)

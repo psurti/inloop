@@ -41,6 +41,10 @@ func (a *App) Key(k string) {
 		switch k {
 		case "v", "<", ">", "enter", "w":
 			k = "esc " + k
+		case "f", "b", "left", "right":
+			if a.mg == nil && !a.help && !a.sideFocus {
+				k = "esc " + k
+			}
 		}
 	}
 	if a.help && a.helpKey(k) {
@@ -223,6 +227,9 @@ func (a *App) toggleFull() {
 }
 
 func (a *App) mainKey(k string) {
+	if a.cursorKey(k) {
+		return
+	}
 	switch k {
 	case "ctrl+n", "down":
 		a.moveTo(a.cur + 1)
@@ -236,10 +243,6 @@ func (a *App) mainKey(k string) {
 		a.moveTo(0)
 	case "esc >", "end":
 		a.moveTo(a.total() - 1)
-	case "ctrl+b", "left":
-		a.side = 0
-	case "ctrl+f", "right":
-		a.side = 1
 	case "n":
 		a.nextChange(1)
 	case "p":
@@ -519,11 +522,14 @@ func (a *App) click(x, y int) {
 	if y < a.top {
 		a.top = y
 	}
-	if r.kind == kPage && a.lay[fi].page.two || r.kind != kPage && a.cfg.split && r.a != r.b {
+	if r.kind == kPage && a.lay[fi].page.two || r.kind == kCode && a.cfg.split && !r.one {
 		a.side = 0
 		if x-a.mainX() > (a.mainW()-2)/2 {
 			a.side = 1
 		}
+	}
+	if u, ok := a.under(); ok && !head {
+		_, a.col = u.at(max(0, x-a.textX(f, r, a.sideOf(fi, r))))
 	}
 	switch {
 	case head:

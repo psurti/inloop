@@ -2,6 +2,7 @@ package term
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -54,5 +55,35 @@ func TestWaitArg(t *testing.T) {
 		if got := waitArg(in); got != want {
 			t.Errorf("%s: %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestColumnArgs(t *testing.T) {
+	before := "\tl\u00f6\U0001f44d(" // 9 bytes, 5 characters, 6 in JavaScript
+	for in, want := range map[string]string{
+		"vim -f": "+call cursor(40,10)|/a b", "nvim": "+call cursor(40,10)|/a b", "zed --wait": "/a b:40:6",
+		"code": "--goto|/a b:40:7", "emacs": "", "nano": "", "hx": "", "strange": "", "": "",
+	} {
+		if got := strings.Join(columnArgs(in, "/a b", 40, before), "|"); got != want {
+			t.Errorf("%s: %q, want %q", in, got, want)
+		}
+	}
+	if columnArgs("vim", "/a", 40, "") != nil || columnArgs("vim", "/a", 0, "x") != nil {
+		t.Error("a column without a line or text")
+	}
+}
+
+func TestVimOpensAtTheCharacter(t *testing.T) {
+	if _, err := os.Stat("/usr/bin/vim"); err != nil {
+		t.Skip("needs vim")
+	}
+	d := t.TempDir()
+	f, out := filepath.Join(d, "a.go"), filepath.Join(d, "out")
+	os.WriteFile(f, []byte("one\n\tl\u00f6ad(path, name)\n"), 0o600)
+	args := columnArgs("vim", f, 2, "\tl\u00f6ad(path, ")
+	c := exec.Command("/usr/bin/vim", append([]string{"-u", "NONE", "-N", "-es", args[1], args[0]}, "-c", "call writefile([expand('<cword>')], '"+out+"')", "-c", "q")...)
+	c.Run()
+	if b, _ := os.ReadFile(out); string(b) != "name\n" {
+		t.Errorf("vim is on %q", b)
 	}
 }

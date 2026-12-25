@@ -31,6 +31,7 @@ func (a *App) copyLines() {
 	var b strings.Builder
 	from, to := a.picked()
 	n := 0
+	name := "" // of the side, where there are two
 	fi, i, _ := a.locate(from)
 	fe, e, _ := a.locate(to)
 	for ; fi <= fe; fi, i = fi+1, 0 {
@@ -43,6 +44,9 @@ func (a *App) copyLines() {
 			s, k := f.copySource(L.page, L.rows[i:end], a.side)
 			b.WriteString(s)
 			n += k
+			if k > 0 && L.page.two {
+				name = sideName[a.side] + " "
+			}
 			continue
 		}
 		for ; i < len(L.rows) && (fi < fe || i <= e); i++ {
@@ -59,6 +63,9 @@ func (a *App) copyLines() {
 			}
 			b.WriteString(f.text.Original(l))
 			n++
+			if a.cfg.split && !r.one && f.only() < 0 {
+				name = sideName[a.side] + " "
+			}
 		}
 	}
 	if n == 0 {
@@ -70,7 +77,7 @@ func (a *App) copyLines() {
 		s = strings.TrimRight(s, "\r\n")
 	}
 	a.pick = nil
-	a.copy(s, "Copied "+plural(n, "line", "lines"))
+	a.copy(s, "Copied "+plural(n, name+"line", name+"lines"))
 }
 
 func (a *App) copyName() {
@@ -111,10 +118,14 @@ func (a *App) openFile() {
 			line = max(1, len(t.Side(1)))
 		}
 	}
+	before, text := a.before(), ""
+	if before != "" {
+		text = t.Line(r.b)
+	}
 	past := a.doc.commit != nil || a.doc.compare != nil && a.doc.compare.Commit != ""
 	a.background(func() {
 		moved, err := false, error(nil)
-		line := line
+		line, col := line, ""
 		info, e := os.Stat(path)
 		switch {
 		case e != nil:
@@ -127,6 +138,9 @@ func (a *App) openFile() {
 				i, _ := doc.Follow(t.SideLines(1), now, line-1)
 				moved = past && strings.Join(now, "\n") != strings.Join(t.SideLines(1), "\n")
 				line = i + 1
+				if i < len(now) && now[i] == text { // otherwise the cursor's place is not known
+					col = before
+				}
 			}
 		}
 		editor := ""
@@ -138,7 +152,7 @@ func (a *App) openFile() {
 				a.msg = "Cannot open " + f.Path + ": " + err.Error()
 				return
 			}
-			start := func() { a.Edit = &Edit{Command: editor, Path: path, Line: line} }
+			start := func() { a.Edit = &Edit{Command: editor, Path: path, Line: line, Before: col} }
 			if moved {
 				a.ask = &prompt{text: "This file has changed since this commit, so the line may have moved. Enter opens it, Esc cancels", yes: start}
 				return

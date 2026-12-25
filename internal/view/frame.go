@@ -51,10 +51,12 @@ type Frame struct {
 	C    []Cell
 	Over []Overlay
 	Seq  uint64
+	// The terminal's cursor. CurX is -1 if it is hidden.
+	CurX, CurY int
 }
 
 func newFrame(w, h int, st Style) *Frame {
-	f := &Frame{W: w, H: h, C: make([]Cell, w*h)}
+	f := &Frame{W: w, H: h, C: make([]Cell, w*h), CurX: -1}
 	for i := range f.C {
 		f.C[i] = Cell{S: " ", St: st}
 	}

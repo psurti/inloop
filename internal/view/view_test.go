@@ -402,7 +402,7 @@ func TestCopy(t *testing.T) {
 		t.Errorf("copied %q", d.clip)
 	}
 	d.goTo("    1   x")
-	d.press("left", "m", "end", "esc", "w")
+	d.press("x", "m", "end", "esc", "w")
 	if d.clip != "x\r\ny\nz\n" {
 		t.Errorf("Esc w copied %q", d.clip)
 	}
@@ -411,7 +411,7 @@ func TestCopy(t *testing.T) {
 		t.Errorf("copied %q", d.clip)
 	}
 	d.goTo("    1   x")
-	d.press("left", "m", "end", "y")
+	d.press("m", "end", "y")
 	if d.clip != "x\r\ny\nz\n" {
 		t.Errorf("old side: copied %q", d.clip)
 	}
@@ -780,8 +780,8 @@ func anything(t *testing.T, seed int64) {
 	if seed%2 == 1 {
 		d.SetCell(page.Cell{W: 18, H: 34})
 	}
-	keys := strings.Fields("ctrl+n ctrl+p ctrl+v pgup home end n p ] [ enter c e E f s b { } 1 2 tab t m y Y left right esc ctrl+g / ctrl+s ctrl+r n i f ? r o 1 enter down down up v v v v s 3 3")
-	kept, edges := 0, 0
+	keys := strings.Fields("ctrl+n ctrl+p ctrl+v pgup home end n p ] [ enter c e E f s b { } 1 2 tab t m y Y left right right esc f esc b alt+f alt+left ctrl+a ctrl+e ctrl+e x x esc ctrl+g / ctrl+s ctrl+r n i f ? r o 1 enter down down up v v v v s 3 3")
+	kept, edges, seen := 0, 0, 0
 	steps := 6000
 	if race {
 		steps = 2500 // slow with the detector. "make test" does them all
@@ -829,7 +829,7 @@ func anything(t *testing.T, seed int64) {
 			}
 		default:
 			k := keys[r.Intn(len(keys))]
-			view = !searching && !d.sideFocus && d.ask == nil && !d.help && strings.Contains(" f s b t { } v ", " "+k+" ")
+			view = !searching && !d.esc && !d.sideFocus && d.ask == nil && !d.help && strings.Contains(" f s b t { } v ", " "+k+" ")
 			d.Key(k)
 		}
 		d.Quit, d.Edit = false, nil
@@ -840,9 +840,23 @@ func anything(t *testing.T, seed int64) {
 		if d.cur < d.top || d.cur >= d.top+d.body() || d.cur >= d.total() {
 			t.Fatalf("step %d: line %d is not on the screen, which starts at %d", i, d.cur, d.top)
 		}
+		if f := d.Frame(); f.CurX >= 0 {
+			u, ok := d.under()
+			off, _ := u.at(d.col)
+			if !ok || f.CurY != d.cur-d.top+d.y0() || f.CurX < d.mainX() || f.CurX >= d.W-1 {
+				t.Fatalf("step %d: the cursor is at %d, %d", i, f.CurX, f.CurY)
+			}
+			if s := u.t.Line(u.l)[off:]; s != "" && s[0] > ' ' && s[0] < 0x7f && (len(s) == 1 || s[1] < 0x80) && f.C[f.CurY*f.W+f.CurX].S != s[:1] {
+				t.Fatalf("step %d: the cursor is on %q, before %.20q", i, f.C[f.CurY*f.W+f.CurX].S, s)
+			}
+			seen++
+		}
 		if view {
 			check(row, before)
 		}
+	}
+	if seen < steps/50 {
+		t.Errorf("only %d steps showed the cursor", seen)
 	}
 	t.Log(kept, "changes of view kept the row,", edges, "were next to an edge")
 }

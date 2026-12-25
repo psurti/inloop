@@ -52,6 +52,7 @@ func (a *App) Frame() *Frame {
 	if a.help {
 		a.drawHelp(f)
 	}
+	a.showCursor(f)
 	f.settle()
 	return f
 }
@@ -516,14 +517,7 @@ func (a *App) drawCode(f *Frame, x, y, cols int, d *file, r *vrow, l int32, side
 		return // the other side is taller
 	}
 	s := t.Line(l)
-	from := 0
-	if in > 0 {
-		if ln.Simple {
-			from = in * cols
-		} else {
-			from = int(wrap(t, l, cols)[in])
-		}
-	}
+	from, col := rowStart(t, l, in, cols)
 	var sp []uint32
 	if cs := d.colours[a.engine]; cs != nil {
 		if side == 0 {
@@ -548,10 +542,7 @@ func (a *App) drawCode(f *Frame, x, y, cols int, d *file, r *vrow, l int32, side
 	if side == 0 {
 		hi = bgDelHi
 	}
-	c, m, col := 0, 0, 0
-	if from > 0 && !ln.Simple { // tabs count from the line's start
-		doc.Walk(s[:from], 0, 0, func(_ int, _ string, w int, _ bool) bool { col += w; return true })
-	}
+	c, m := 0, 0
 	doc.Walk(s, from, col, func(off int, p string, w int, odd bool) bool {
 		if c+w > cols && c > 0 {
 			return false
@@ -788,7 +779,9 @@ func (a *App) helpLines() []help {
 	return append(append(move, []help{
 		{"n  p", "next, previous change"}, {"]  [", "next, previous file"},
 		{"Enter  c", "collapse or expand a file or section, all files"}, {"e  E", "more context below, above"},
-		{"Left  Right, Ctrl+B Ctrl+F", "old side, new side"}, {"o  Esc Enter", "open the file in your editor"},
+		{"Left  Right, Ctrl+B Ctrl+F", "along the line, or side of two pages"}, {"Esc b  Esc f, Option+arrows", "previous, next word"},
+		{"Ctrl+A  Ctrl+E", "start, end of the line"}, {"x", "old or new side"},
+		{"o  Esc Enter", "open in your editor, at the cursor"},
 		{"m, or drag", "start selecting lines"}, {"y  Esc w", "copy the selected lines"},
 		{"Y", "copy the path or commit identifier"},
 	}...), both...)

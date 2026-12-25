@@ -137,6 +137,7 @@ func (s *screen) draw(f *view.Frame) {
 			s.Put(i%f.W, i/f.W, c.S, s.style(c.St))
 		}
 	}
+	s.ShowCursor(f.CurX, f.CurY) // -1 hides it
 	s.tty.over = append(s.pics.update(f), s.overlay(f)...)
 	s.Show()
 	if len(s.tty.over) > 0 { // tcell had nothing to write

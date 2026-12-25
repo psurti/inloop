@@ -220,7 +220,7 @@ func TestCompareTitleSideAndError(t *testing.T) {
 	g := versions(t)
 	d := start(t, g.Dir, 170, 30, "old", "HEAD", "--", "a.txt", "nothing*")
 	d.has("old \u2192 HEAD  only a.txt nothing*", "in three")
-	d.press("left", "1", "enter")
+	d.press("n", "x", "1", "enter")
 	if d.side != 1 {
 		t.Error("another document starts on the old side")
 	}

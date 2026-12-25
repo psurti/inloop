@@ -105,7 +105,8 @@ func (a *App) backToCompare() {
 
 // keepCompare notes the reader's line before another document opens.
 func (a *App) keepCompare() {
-	a.cmpPlace, a.cmpRow, a.cmpSide = a.mark(), a.cur-a.top, a.side
+	a.cmpPlace, a.cmpRow = a.mark(), a.cur-a.top
+	a.cmpSide = a.textSide(a.cmpPlace)
 	for _, f := range a.cmpDoc.files { // answers that are on their way will be dropped
 		f.queued = false
 		f.md.parsed.reading = [2]bool{}

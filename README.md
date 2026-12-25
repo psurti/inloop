@@ -45,8 +45,11 @@ Press `?` for all keys. The main ones:
 | `f` | Changed lines or full files |
 | `v` | A Markdown file as a rendered page, or its diff. A pull request's description as a page, or its original text |
 | `s` | Side by side or unified. On a page, one page or old and new |
+| Left, Right | Move the cursor along the line. Option with them, or Esc `b` and Esc `f`, moves by word |
+| Ctrl+A, Ctrl+E | Start and end of the line |
+| `x` | Side by side: the old or the new side, for the cursor and for copying with `y` |
 | `/` or Ctrl+S | Search |
-| `o` | Open the file in the editor git uses |
+| `o` | Open the file in the editor git uses, at the cursor in Vim, Zed and VS Code, and at the line in others |
 | `r` | Refresh |
 | `R` | Resolve the conflicts of the current file |
 

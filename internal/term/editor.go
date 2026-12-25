@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"unicode/utf16"
+	"unicode/utf8"
 
 	"zm/internal/view"
 )
@@ -27,6 +29,23 @@ func lineArgs(editor, path string, line int) ([]string, bool) {
 		return []string{fmt.Sprintf("%s:%d", path, line)}, true
 	}
 	return []string{path}, false
+}
+
+// columnArgs gives the arguments that open a file at a character of a line,
+// which follows the text in before. It is nil if zm does not know how.
+func columnArgs(editor, path string, line int, before string) []string {
+	if line <= 0 || before == "" {
+		return nil
+	}
+	switch program(editor) {
+	case "vi", "vim", "nvim", "view", "gvim", "mvim": // counts bytes
+		return []string{fmt.Sprintf("+call cursor(%d,%d)", line, len(before)+1), path}
+	case "code", "code-insiders", "codium", "vscodium", "cursor", "windsurf": // counts as JavaScript does
+		return []string{"--goto", fmt.Sprintf("%s:%d:%d", path, line, len(utf16.Encode([]rune(before)))+1)}
+	case "zed", "zed-preview", "zeditor": // counts characters
+		return []string{fmt.Sprintf("%s:%d:%d", path, line, utf8.RuneCountInString(before)+1)}
+	}
+	return nil
 }
 
 // waitArg is the option for editors whose command returns at once. It is empty
@@ -71,6 +90,9 @@ func program(editor string) string {
 // edit runs the editor as git does, through the shell, and waits for it.
 func edit(e *view.Edit) (string, error) {
 	args, known := lineArgs(e.Command, e.Path, e.Line)
+	if c := columnArgs(e.Command, e.Path, e.Line, e.Before); c != nil {
+		args = c
+	}
 	if w := waitArg(e.Command); e.Wait && w != "" {
 		args = append([]string{w}, args...)
 	}

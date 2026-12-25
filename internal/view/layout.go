@@ -84,21 +84,25 @@ type wrapKey struct {
 }
 
 // wraps remembers where long lines break, for lines that are not simple.
-var wraps sync.Map // wrapKey -> []uint32
+var wraps sync.Map // wrapKey -> []turn
 
-func wrap(t *doc.Text, l int32, cols int) []uint32 {
+// turn is where a wrapped row begins: its byte, and its column in the line.
+type turn struct{ off, col uint32 }
+
+func wrap(t *doc.Text, l int32, cols int) []turn {
 	k := wrapKey{t, l, cols}
 	if v, ok := wraps.Load(k); ok {
-		return v.([]uint32)
+		return v.([]turn)
 	}
-	out := []uint32{0}
-	c := 0
+	out := []turn{{}}
+	c, col := 0, 0
 	doc.Walk(t.Line(l), 0, 0, func(off int, _ string, w int, _ bool) bool {
 		if c+w > cols && c > 0 {
-			out = append(out, uint32(off))
+			out = append(out, turn{uint32(off), uint32(col)})
 			c = 0
 		}
 		c += w
+		col += w
 		return true
 	})
 	wraps.Store(k, out)
@@ -129,7 +133,20 @@ func subrow(t *doc.Text, l int32, off, cols int) int {
 		return off / cols
 	}
 	w := wrap(t, l, cols)
-	return sort.Search(len(w), func(i int) bool { return int(w[i]) > off }) - 1
+	return sort.Search(len(w), func(i int) bool { return int(w[i].off) > off }) - 1
+}
+
+// rowStart gives the first byte of a wrapped row, and its column in the line.
+func rowStart(t *doc.Text, l int32, in, cols int) (from, col int) {
+	switch {
+	case in == 0:
+	case t.Lines[l].Simple:
+		from = in * cols // without tabs, the column does not matter
+	default:
+		w := wrap(t, l, cols)[in]
+		from, col = int(w.off), int(w.col)
+	}
+	return
 }
 
 const around = 3 // unchanged lines shown next to a change

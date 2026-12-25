@@ -14,6 +14,7 @@ type search struct {
 	forward   bool
 	home      place // where the search began
 	homeRow   int
+	homeSide  int
 	hits      int
 	searched  int
 	pending   int // files that have not loaded yet
@@ -28,6 +29,7 @@ func (a *App) startSearch(forward bool) {
 	a.pick = nil
 	a.searching, a.query, a.forward = true, "", forward
 	a.home, a.homeRow = a.mark(), a.cur-a.top
+	a.homeSide = a.textSide(a.home)
 	a.unfold(true)
 	a.count()
 }
@@ -98,6 +100,7 @@ func (a *App) returnHome() {
 			a.lay[i] = nil
 		}
 	}
+	a.side = a.homeSide
 	a.relayout(a.home, a.homeRow)
 	a.schedule()
 }
@@ -354,7 +357,7 @@ func (a *App) nextMatch(here bool) {
 		var memo [2]partHits
 		for k := from; k >= 0 && k < len(L.rows); k += dir {
 			r := &L.rows[k]
-			best, side := -1, a.side
+			best, side, at := -1, a.side, -1
 			if r.kind == kPage && (n > 0 || k != i || here || f.collapsed) {
 				if s := L.page.starting(r, m, &memo); s >= 0 {
 					best = 0
@@ -376,7 +379,7 @@ func (a *App) nextMatch(here bool) {
 						return
 					}
 					if best < 0 || dir > 0 && y < best || dir < 0 && y > best {
-						best = y
+						best, at = y, off
 						if r.a != r.b {
 							side = s
 						}
@@ -396,6 +399,9 @@ func (a *App) nextMatch(here bool) {
 			}
 			a.side = side
 			a.moveTo(y)
+			if u, ok := a.under(); ok && at >= 0 {
+				a.col = u.column(at)
+			}
 			return
 		}
 	}

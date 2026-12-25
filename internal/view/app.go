@@ -35,7 +35,9 @@ type place struct {
 	kind  uint8
 	unit  int32
 	side  int  // 0 old, 1 new
-	off   int  // columns into a wrapped line, or bytes into the source of a page
+	off   int  // bytes into the line, or into the source of a page
+	col   int  // the column that the cursor aims for
+	low   int  // the wrapped row, where only the other side has text. 0 for none
 	blank bool // the empty row between two parts of a page
 }
 
@@ -49,7 +51,8 @@ const (
 type Edit struct {
 	Command, Path string
 	Line          int
-	Wait          bool // the command must not return before the user has finished
+	Before        string // the text before the cursor on that line, or "" if not known
+	Wait          bool   // the command must not return before the user has finished
 }
 
 type prompt struct {
@@ -96,6 +99,7 @@ type App struct {
 	cur     int   // current line, as a screen row of the whole scroll
 	top     int   // first visible screen row
 	side    int
+	col     int    // the cursor's column. On a shorter row it stands further left
 	pick    *place // where a selection started
 
 	loading, painting int
@@ -405,16 +409,30 @@ func (a *App) mark() place {
 	return a.placeAt(a.cur)
 }
 
+// textSide is the side to restore together with a place. In unified, a.side
+// does not say which text the cursor is on.
+func (a *App) textSide(p place) int {
+	if !a.cfg.split && p.kind == kCode {
+		return p.side
+	}
+	return a.side
+}
+
 func (a *App) placeAt(y int) place {
 	fi, i, in := a.locate(y)
 	r := &a.lay[fi].rows[i]
-	p := place{file: fi, kind: r.kind, unit: r.unit, side: a.side, off: in * a.cfg.width(r)}
+	p := place{file: fi, kind: r.kind, unit: r.unit, side: a.sideOf(fi, r), col: a.col}
 	if r.kind == kCode {
 		if r.a < 0 {
 			p.side = 1
 		} else if r.b < 0 {
 			p.side = 0
 		}
+		u := under{a.doc.files[fi].text, r.line(p.side), in, a.cfg.width(r)}
+		if h := int(height(u.t, u.l, u.cols)); in >= h {
+			u.in, p.low = h-1, in
+		}
+		p.off, _ = u.at(a.col)
 	}
 	if r.kind == kPage {
 		a.lay[fi].page.placeOf(r, &p)
@@ -476,7 +494,15 @@ func (a *App) find(p place) int {
 	}
 	in := 0
 	if dist < 2 {
-		in = min(p.off/a.cfg.width(&L.rows[best]), int(L.rows[best].h)-1)
+		r := &L.rows[best]
+		if in = p.low; in == 0 && r.kind == kCode {
+			l := r.line(p.side)
+			if l < 0 {
+				l = r.line(1 - p.side)
+			}
+			in = subrow(a.doc.files[p.file].text, l, p.off, a.cfg.width(r))
+		}
+		in = min(in, int(r.h)-1)
 	}
 	return a.tops[p.file] + L.y(best) + in
 }
@@ -493,6 +519,9 @@ func (a *App) relayout(p place, row int) {
 	if c := a.config(); c != a.cfg || len(a.lay) != len(fs) {
 		if c.cols != a.cfg.cols || c.one != a.cfg.one {
 			wraps.Clear()
+		}
+		if c.split && !a.cfg.split && p.kind == kCode { // stay on the same text
+			a.side = p.side
 		}
 		a.cfg = c
 		a.lay = make([]*fileLayout, len(fs))
@@ -512,6 +541,15 @@ func (a *App) relayout(p place, row int) {
 		return
 	}
 	a.cur = a.find(p)
+	a.col = p.col
+	if u, ok := a.under(); ok && p.low == 0 && (p.kind == kCode || p.kind == kPage) {
+		_, r, fi := a.row(a.cur)
+		if p.file == fi && r.unit == p.unit && (r.a == r.b || a.sideOf(fi, r) == p.side) {
+			if off, _ := u.at(a.col); off != p.off {
+				a.col = u.column(p.off)
+			}
+		}
+	}
 	a.top = min(max(0, a.cur-row), a.limit())
 	if a.cur >= a.top+a.body() {
 		a.top = a.cur - a.body() + 1
@@ -961,7 +999,7 @@ func follow(old, next *document, to map[int]int, p place) place {
 		return place{side: p.side}
 	}
 	f, n := old.files[p.file], next.files[k]
-	q := place{file: k, kind: p.kind, unit: p.unit, side: p.side, off: p.off}
+	q := place{file: k, kind: p.kind, unit: p.unit, side: p.side, off: p.off, col: p.col, low: p.low}
 	q.blank = p.blank
 	if p.kind != kCode && p.kind != kGap && p.kind != kPage || !f.hasText() || !n.hasText() || f.text == n.text {
 		return q
@@ -982,7 +1020,7 @@ func follow(old, next *document, to map[int]int, p place) place {
 	}
 	q.unit, q.side = us[i], side
 	if !exact {
-		q.off = 0
+		q.off, q.col, q.low = 0, 0, 0
 	}
 	return q
 }

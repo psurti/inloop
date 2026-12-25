@@ -52,6 +52,7 @@ func (h *handler) drawn(f *view.Frame) {
 			fmt.Fprintf(&pic, "%d %d %d %d %d %d %d\n", h.s.pics.sent[r.pic], r.px, r.py, r.w, r.h, r.x, r.y)
 		}
 		os.WriteFile(p+".pic", []byte(pic.String()), 0o600)
+		os.WriteFile(p+".cur", []byte(fmt.Sprintf("%d %d", f.CurX, f.CurY)), 0o600)
 		os.WriteFile(p+".new", []byte(fmt.Sprintf("%d %v\n%s", d.n, h.a.Ready(), f.Dump())), 0o600)
 		os.Rename(p+".new", p)
 	}

@@ -4,11 +4,9 @@
 
 **A small terminal viewer for git diffs and merge conflicts. ("zee mini")**
 
-Created in [T3 Code](https://t3.codes).
-
 A quick look at git changes from the terminal, for macOS Terminal and iTerm2. It
 shows uncommitted changes and commits side by side or unified, as changed lines
-or full files, in Zed's layout and One Dark colours. It also resolves merge
+or full files, in One Dark colours. It also resolves merge
 conflicts, one file at a time, and shows the pull requests of a project on GitHub.
 
 Only resolving conflicts changes your files. Opening a pull request adds its commits
@@ -49,7 +47,7 @@ Press `?` for all keys. The main ones:
 | Ctrl+A, Ctrl+E | Start and end of the line |
 | `x` | Side by side: the old or the new side, for the cursor and for copying with `y` |
 | `/` or Ctrl+S | Search |
-| `o` | Open the file in the editor git uses, at the cursor in Vim, Zed and VS Code, and at the line in others |
+| `o` | Open the file in the editor git uses, at the cursor in Vim and VS Code, and at the line in others |
 | `r` | Refresh |
 | `R` | Resolve the conflicts of the current file |
 

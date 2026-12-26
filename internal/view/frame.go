@@ -19,9 +19,9 @@ const (
 	Differs      // the changed part of a line
 )
 
-// Style holds 0xRRGGBB colours.
+// Style holds the roles of colours. The frame's theme turns them into colours.
 type Style struct {
-	FG, BG uint32
+	FG, BG Role
 	Bold   bool
 	Italic bool
 	Strike bool
@@ -47,10 +47,11 @@ type Overlay struct {
 }
 
 type Frame struct {
-	W, H int
-	C    []Cell
-	Over []Overlay
-	Seq  uint64
+	W, H  int
+	C     []Cell
+	Over  []Overlay
+	Seq   uint64
+	Theme *Theme
 	// The terminal's cursor. CurX is -1 if it is hidden.
 	CurX, CurY int
 }

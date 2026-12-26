@@ -28,14 +28,23 @@ type Picture struct {
 // shows no pictures.
 type Cell struct{ W, H int }
 
-// oneDark gives the pictures zm's colours.
-var oneDark = mermaid.Palette{
+// colours are those of zm's theme.
+type colours struct {
+	mermaid.Palette
+	canvas *image.Uniform
+}
+
+var oneDark = colours{mermaid.Palette{
 	Background: "#282c33", NodeFill: "#2f343e", NodeStroke: "#74ade8", Text: "#dce0e5", Edge: "#878a98",
 	ClusterFill: "#2c3038", ClusterStroke: "#454a56", NoteFill: "#5c5230", NoteStroke: "#dec184", NoteText: "#dce0e5",
 	ActivationFill: "#454a56", ActivationStroke: "#74ade8", NumberText: "#282c33",
-}
+}, image.NewUniform(color.RGBA{0x28, 0x2c, 0x33, 0xff})}
 
-var canvas = image.NewUniform(color.RGBA{0x28, 0x2c, 0x33, 0xff})
+var oneLight = colours{mermaid.Palette{
+	Background: "#fafafa", NodeFill: "#ebebec", NodeStroke: "#3e5fdd", Text: "#242529", Edge: "#686a6f",
+	ClusterFill: "#f3f3f4", ClusterStroke: "#cacaca", NoteFill: "#f8e7a1", NoteStroke: "#7e6813", NoteText: "#242529",
+	ActivationFill: "#cacaca", ActivationStroke: "#3e5fdd", NumberText: "#fafafa",
+}, image.NewUniform(color.RGBA{0xfa, 0xfa, 0xfa, 0xff})}
 
 const (
 	lineUnits = 21      // height of a text row in the diagram's own units
@@ -45,10 +54,14 @@ const (
 
 // drawPicture gives a picture, or whatever drawDiagram gives if a picture
 // would be wrong. It runs in a hidden copy.
-func drawPicture(src string, w int, cell Cell) *Drawing {
-	p, small := tryPicture(src, w, cell)
+func drawPicture(src string, w int, cell Cell, light bool) *Drawing {
+	in := oneDark
+	if light {
+		in = oneLight
+	}
+	p, small := tryPicture(src, w, cell, in)
 	if at := sideways.FindStringSubmatchIndex(src); at != nil && (p == nil || small) {
-		if t, small := tryPicture(src[:at[3]]+"TD"+src[at[1]:], w, cell); t != nil && !small {
+		if t, small := tryPicture(src[:at[3]]+"TD"+src[at[1]:], w, cell, in); t != nil && !small {
 			return &Drawing{Pic: t, Turned: true}
 		}
 	}
@@ -60,8 +73,8 @@ func drawPicture(src string, w int, cell Cell) *Drawing {
 
 // tryPicture also tells whether the picture had to shrink so much that it is
 // hard to read.
-func tryPicture(src string, w int, cell Cell) (p *Picture, small bool) {
-	svg, err := mermaid.Render(src, mermaid.WithCustomTheme("one-dark", oneDark))
+func tryPicture(src string, w int, cell Cell, in colours) (p *Picture, small bool) {
+	svg, err := mermaid.Render(src, mermaid.WithCustomTheme("zm", in.Palette))
 	if err != nil || !drawable(svg) {
 		return nil, false
 	}
@@ -69,7 +82,7 @@ func tryPicture(src string, w int, cell Cell) (p *Picture, small bool) {
 	if err != nil {
 		return nil, false
 	}
-	_, warned := quietly(func() string { p, err = paint(svg, w, cell); return "" })
+	_, warned := quietly(func() string { p, err = paint(svg, w, cell, in.canvas); return "" })
 	if err != nil || warned {
 		return nil, false
 	}
@@ -117,7 +130,7 @@ func viewBox(svg []byte) (w, h float64, err error) {
 
 // paint makes a picture that is at most w columns wide. Its text is about as
 // high as the terminal's, unless the picture must shrink to fit.
-func paint(svg []byte, w int, cell Cell) (*Picture, error) {
+func paint(svg []byte, w int, cell Cell, canvas image.Image) (*Picture, error) {
 	uw, uh, err := viewBox(svg)
 	if err != nil {
 		return nil, err
@@ -154,7 +167,11 @@ func paint(svg []byte, w int, cell Cell) (*Picture, error) {
 	return p, nil
 }
 
-const cellVar = "ZM_CELL" // tells a hidden copy the size of a cell
+// These tell a hidden copy the size of a cell, and whether the theme is light.
+const (
+	cellVar  = "ZM_CELL"
+	lightVar = "ZM_LIGHT"
+)
 
 func (c Cell) env() string { return fmt.Sprintf("%s=%dx%d", cellVar, c.W, c.H) }
 

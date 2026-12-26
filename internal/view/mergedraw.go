@@ -229,10 +229,10 @@ func (a *App) drawConflictHead(f *Frame, y, k int, c look) {
 }
 
 // tint gives a line of a conflict its colours. off is its line in the part.
-func (m *merging) tint(p *merge.Part, i int, off int32) (Style, uint32, string) {
+func (m *merging) tint(p *merge.Part, i int, off int32) (Style, Role, string) {
 	st := Style{FG: fgText, BG: bgMain}
 	sides := [2]struct {
-		bg, cur uint32
+		bg, cur Role
 		sign    string
 	}{{bgOurs, bgOursCur, "<"}, {bgTheirs, bgTheirsCur, ">"}}
 	if p.State == merge.Plain || p.State == merge.Ordinary {
@@ -458,7 +458,7 @@ func (a *App) mergeHelp() []help {
 		{"A", "start this file again"}, {"]  [", "next, previous conflicted file"},
 		{"}  {", "scroll the sides above the result"},
 		{"Left  Right, Ctrl+B Ctrl+F", "which text y copies"}, {"m, or drag", "start selecting lines"}, {"y  Esc w", "copy the selected lines"},
-		{"Y", "copy the path"}, {"t", "colours: tree-sitter or TextMate"}, {"r", "check for changes outside zm"},
+		{"Y", "copy the path"}, {"t", "colours: tree-sitter or TextMate"}, {"T", "theme: One Dark or One Light"}, {"r", "check for changes outside zm"},
 		{"q  Ctrl+G", "back to the diff view"},
 	}
 	if st := a.store(); st != nil {

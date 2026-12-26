@@ -74,6 +74,9 @@ type Hooks struct {
 	Wake       func()             // ask for another round of the loop
 	Copy       func(string) error // put text on the clipboard
 	SaveEngine func(colour.Engine)
+	Theme      *Theme // the first theme, or nil for One Dark
+	SaveTheme  func(*Theme)
+	Mono       bool            // the terminal shows no colour
 	Helper     *page.Helper    // reads Markdown and draws diagrams
 	Support    string          // folder for backups and unsaved decisions
 	Trees      string          // folder for temporary worktrees
@@ -114,6 +117,7 @@ type App struct {
 	loading, painting int
 	paint             chan func(*colour.Colourer)
 	engine            colour.Engine
+	theme             *Theme
 	cell              page.Cell // zero if diagrams are drawn as text
 	helper            *page.Helper
 	drawing           map[page.Want]bool // diagrams that are being drawn
@@ -148,7 +152,10 @@ type App struct {
 }
 
 func New(repo *git.Repo, engine colour.Engine, h Hooks) *App {
-	a := &App{repo: repo, engine: engine, hooks: h, side: 1, doc: &document{empty: "Loading"}, tops: []int{0}, helper: h.Helper, drawing: map[page.Want]bool{}}
+	a := &App{repo: repo, engine: engine, hooks: h, side: 1, doc: &document{empty: "Loading"}, tops: []int{0}, helper: h.Helper, drawing: map[page.Want]bool{}, theme: OneDark}
+	if h.Theme != nil {
+		a.theme = h.Theme
+	}
 	a.sidebar = sidebar{tab: tabChanges, want: 38}
 	if a.cmp = h.Compare; a.cmp != nil {
 		a.tab = tabCompare
@@ -417,6 +424,7 @@ func (a *App) config() config {
 		full = !a.doc.list
 	}
 	c := config{full: full, split: !a.unified && a.W >= 100, page: w, wide: a.W >= 100, cell: a.cell}
+	c.light = a.cell != page.Cell{} && a.theme == OneLight
 	if c.split {
 		c.cols = (w-1)/2 - gutter
 	} else {
@@ -493,6 +501,14 @@ func (a *App) find(p place) int {
 	best, dist := 0, int32(1<<30)
 	if p.kind == kPage || L.page != nil && (p.kind == kCode || p.kind == kGap) {
 		if L.page != nil {
+			// Several rows of a picture can stand for the same place.
+			if p.kind == kPage && a.cur >= a.tops[p.file] && a.cur < a.tops[p.file+1] {
+				if q := a.placeAt(a.cur); q.kind == kPage {
+					if q.col = p.col; q == p {
+						return a.cur
+					}
+				}
+			}
 			if i := L.page.find(p); i >= 0 {
 				return a.tops[p.file] + L.y(i)
 			}

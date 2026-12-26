@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"zm/internal/testrepo"
+	"zm/internal/view"
 )
 
 func TestRevisions(t *testing.T) {
@@ -86,6 +87,26 @@ func TestPath(t *testing.T) {
 	for in, want := range map[string]string{"a.md": "/a.md", "./review": "/review", "-- review": "/review", "-- -x": "/-x", ".": ""} {
 		if got, err := path(strings.Fields(in)); err != nil || got.Path != d+want || got.Dir != (in == ".") {
 			t.Errorf("%s: %v %v", in, got, err)
+		}
+	}
+}
+
+func TestThemeIsRemembered(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	if loadTheme() != view.OneDark {
+		t.Error("the first theme is not One Dark")
+	}
+	for _, x := range []*view.Theme{view.OneLight, view.OneDark} {
+		if saveTheme(x); loadTheme() != x {
+			t.Errorf("%s was not remembered", x.Name)
+		}
+	}
+	for text, want := range map[string]*view.Theme{"one-light": view.OneLight, " one-light \n\n": view.OneLight, "one-dark\n": view.OneDark, "": view.OneDark, "\x00blue": view.OneDark} {
+		if err := os.WriteFile(filepath.Join(support(), "theme"), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if loadTheme() != want {
+			t.Errorf("%q does not give %s", text, want.Name)
 		}
 	}
 }

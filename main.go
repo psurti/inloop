@@ -169,6 +169,9 @@ func run() int {
 		},
 		Copy:       term.Copy,
 		SaveEngine: saveEngine,
+		Theme:      loadTheme(),
+		SaveTheme:  saveTheme,
+		Mono:       os.Getenv("NO_COLOR") != "",
 		Helper:     page.NewHelper(ctx),
 		Support:    support(),
 		Trees:      trees(),
@@ -198,13 +201,23 @@ func version() string {
 	return "unknown"
 }
 
-// The colouring engine is the one choice that zm remembers. It works normally
-// if the file cannot be read or written.
-func engineFile() string {
-	if d := support(); d != "" {
-		return filepath.Join(d, "engine")
+// zm remembers two choices, the colouring engine and the theme, each in a file
+// of its own. It works normally if a file cannot be read or written.
+func load(choice string) string {
+	d := support()
+	if d == "" {
+		return ""
 	}
-	return ""
+	b, _ := os.ReadFile(filepath.Join(d, choice))
+	return strings.TrimSpace(string(b))
+}
+
+func save(choice, s string) {
+	d := support()
+	if d == "" || os.MkdirAll(d, 0o755) != nil {
+		return
+	}
+	os.WriteFile(filepath.Join(d, choice), []byte(s+"\n"), 0o644)
 }
 
 // support is zm's own folder in ~/Library/Application Support.
@@ -227,18 +240,23 @@ func trees() string {
 }
 
 func loadEngine() colour.Engine {
-	b, _ := os.ReadFile(engineFile())
-	if strings.TrimSpace(string(b)) == "textmate" {
+	if load("engine") == "textmate" {
 		return colour.TextMate
 	}
 	return colour.TreeSitter
 }
 
 func saveEngine(e colour.Engine) {
-	p := engineFile()
-	if p == "" || os.MkdirAll(filepath.Dir(p), 0o755) != nil {
-		return
+	save("engine", map[colour.Engine]string{colour.TreeSitter: "tree-sitter", colour.TextMate: "textmate"}[e])
+}
+
+func loadTheme() *view.Theme {
+	if load("theme") == "one-light" {
+		return view.OneLight
 	}
-	s := map[colour.Engine]string{colour.TreeSitter: "tree-sitter", colour.TextMate: "textmate"}[e]
-	os.WriteFile(p, []byte(s+"\n"), 0o644)
+	return view.OneDark
+}
+
+func saveTheme(t *view.Theme) {
+	save("theme", map[*view.Theme]string{view.OneDark: "one-dark", view.OneLight: "one-light"}[t])
 }

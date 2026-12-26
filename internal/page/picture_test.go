@@ -69,7 +69,7 @@ func TestPictures(t *testing.T) {
 		{"unknown", "wibble\n", 100, normal, false},
 	} {
 		began := time.Now()
-		g := drawPicture(c.src, c.w, c.cell)
+		g := drawPicture(c.src, c.w, c.cell, false)
 		t.Logf("%s: %v", c.name, time.Since(began))
 		if (g.Pic != nil) != c.picture {
 			t.Errorf("%s: picture is %v, %q", c.name, g.Pic != nil, g.Reason)
@@ -110,11 +110,35 @@ func TestHiddenCopyDrawsPictures(t *testing.T) {
 func TestSizeLimitComesFirst(t *testing.T) {
 	began := time.Now()
 	for _, box := range []string{"0 0 inf inf", "0 0 nan 1", "0 0 -1 5", "0 0 1 1e12"} {
-		if _, err := paint([]byte(`<svg viewBox="`+box+`"></svg>`), 100, normal); err == nil {
+		if _, err := paint([]byte(`<svg viewBox="`+box+`"></svg>`), 100, normal, oneDark.canvas); err == nil {
 			t.Errorf("%s was painted", box)
 		}
 	}
 	if d := time.Since(began); d > time.Second {
 		t.Error(d)
+	}
+}
+
+// A theme changes the colours of a picture, but not its size.
+func TestLightPictures(t *testing.T) {
+	h := NewHelper(context.Background())
+	w := Want{Src: "flowchart LR\n  A[One] --> B[Two]\n", W: 100, Cell: normal}
+	dark := h.Draw(w)
+	w.Light = true
+	light := h.Draw(w)
+	if dark.Pic == nil || light.Pic == nil || dark.Pic.Cols != light.Pic.Cols || dark.Pic.Rows != light.Pic.Rows {
+		t.Fatalf("%+v %+v", dark, light)
+	}
+	for _, x := range []struct {
+		p    *Picture
+		want uint32
+	}{{dark.Pic, 0x282c33}, {light.Pic, 0xfafafa}} {
+		img, err := png.Decode(bytes.NewReader(x.p.PNG))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r, g, b, _ := img.At(0, 0).RGBA(); r>>8<<16|g>>8<<8|b>>8 != x.want {
+			t.Errorf("the corner is %02x%02x%02x, not %06x", r>>8, g>>8, b>>8, x.want)
+		}
 	}
 }

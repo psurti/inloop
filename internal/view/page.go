@@ -2,6 +2,7 @@ package view
 
 import (
 	"path"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -43,19 +44,33 @@ type pageRows struct {
 	two   bool
 	docs  [2]*version
 	lines [2]*page.Lines
-	rowOf [2][]int32 // the vrow of each line
-	signs [2][]byte  // '+', '-' or ' ' for each line
-	mark  [2][]bool  // for each part
+	rowOf [2][]int32  // the vrow of each line
+	signs [2][]byte   // '+', '-' or ' ' for each line
+	mark  [2][]bool   // for each part
+	redo  []page.Want // pictures that are shown in the other theme's colours
 }
 
 // drawings remembers finished diagrams, like wraps.
 var drawings sync.Map // page.Want -> *page.Drawing
 
-func drawing(w page.Want) *page.Drawing {
-	if v, ok := drawings.Load(w); ok {
-		return v.(*page.Drawing)
+// drawing gives a finished diagram. Until it is drawn in the theme's colours, or
+// if that failed, the other theme's picture serves, which has the same size. redo
+// tells whether to draw it. A diagram that became text looks the same in both.
+func drawing(w page.Want) (g *page.Drawing, redo bool) {
+	load := func() *page.Drawing {
+		v, _ := drawings.Load(w)
+		g, _ := v.(*page.Drawing)
+		return g
 	}
-	return nil
+	g = load()
+	if w.Cell == (page.Cell{}) || g != nil && g.Pic != nil {
+		return g, false
+	}
+	w.Light = !w.Light
+	if other := load(); other != nil && (g == nil || other.Pic != nil) {
+		return other, g == nil && other.Pic != nil
+	}
+	return g, false
 }
 
 // SetCell says how large a character is, so that diagrams can be pictures. With
@@ -315,20 +330,21 @@ func (a *App) schedulePages(order func(func(int) bool)) {
 				continue
 			}
 			for _, w := range l.Wants {
-				w.Cell = a.cfg.cell
-				if len(a.drawing) >= 3 {
-					break
-				}
 				a.draw(w)
 			}
+		}
+		for _, w := range a.lay[i].page.redo {
+			a.draw(w)
 		}
 		a.paintPage(f)
 		return true
 	})
 }
 
+// draw starts to draw a diagram, unless enough others are being drawn.
 func (a *App) draw(w page.Want) {
-	if a.drawing[w] || drawing(w) != nil {
+	w.Cell, w.Light = a.cfg.cell, a.cfg.light
+	if _, ok := drawings.Load(w); ok || a.drawing[w] || len(a.drawing) >= 3 {
 		return
 	}
 	a.drawing[w] = true
@@ -356,7 +372,7 @@ func (p *pageRows) wants(w page.Want) bool {
 			}
 		}
 	}
-	return false
+	return slices.Contains(p.redo, w)
 }
 
 // paintPage colours the code blocks of a page.
@@ -418,6 +434,9 @@ func (a *App) pagesReady(i int) bool {
 	}
 	if i >= len(a.lay) || a.lay[i] == nil || a.lay[i].page == nil {
 		return true
+	}
+	if len(a.lay[i].page.redo) > 0 {
+		return false
 	}
 	for s, l := range a.lay[i].page.lines {
 		if l != nil && (len(l.Wants) > 0 || f.md.parsed.colours[a.engine][s] == nil) {
@@ -515,11 +534,20 @@ func (f *file) layoutPage(c config, L *fileLayout, add func(vrow)) {
 	if two {
 		w = (c.page-1)/2 - gutterPage - 1
 	}
+	var mu sync.Mutex // a long page is laid out by several goroutines
 	for _, s := range f.sides(two) {
 		v := f.md.parsed.docs[s]
 		p.docs[s] = v
 		open := func(s int32) bool { return f.unfolded || f.sects[s] }
-		p.lines[s] = v.Fold(w, open, func(src string, w int) *page.Drawing { return drawing(page.Want{Src: src, W: w, Cell: c.cell}) })
+		p.lines[s] = v.Fold(w, open, func(src string, w int) *page.Drawing {
+			g, redo := drawing(page.Want{Src: src, W: w, Cell: c.cell, Light: c.light})
+			if redo {
+				mu.Lock()
+				p.redo = append(p.redo, page.Want{Src: src, W: w})
+				mu.Unlock()
+			}
+			return g
+		})
 		p.rowOf[s] = make([]int32, len(p.lines[s].All))
 		p.setSigns(f.text, s)
 	}

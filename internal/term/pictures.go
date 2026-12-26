@@ -77,6 +77,7 @@ type pictures struct {
 	number int
 	pixels int
 	wiped  bool // the next update must wipe first
+	again  bool // the next update must place them again
 }
 
 // wipe removes everything at once, before the terminal is given back.
@@ -104,8 +105,9 @@ func (p *pictures) update(f *view.Frame) []byte {
 		b.WriteString(wipe)
 		p.last, p.sent, p.pixels = nil, nil, 0
 	}
-	p.wiped = false
-	if slices.Equal(now, p.last) {
+	same := slices.Equal(now, p.last) && !(p.again && len(now) > 0)
+	p.wiped, p.again = false, false
+	if same {
 		return b.Bytes()
 	}
 	if p.sent == nil {

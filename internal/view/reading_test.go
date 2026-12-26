@@ -38,6 +38,7 @@ func beginRead(t testing.TB, path string, w, h int) *driver {
 	d.App = New(nil, colour.TreeSitter, Hooks{
 		Copy:       func(s string) error { d.clip = s; return nil },
 		SaveEngine: func(e colour.Engine) { d.saved = append(d.saved, e) },
+		SaveTheme:  func(t *Theme) { d.themes = append(d.themes, t) },
 		Helper:     page.NewHelper(context.Background()),
 		Support:    support(t),
 		Read:       &to,

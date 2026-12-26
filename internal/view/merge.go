@@ -511,6 +511,9 @@ func (a *App) mergeKey(k string) {
 		a.common(k)
 		m.colour(a)
 		return
+	case "T":
+		a.common(k)
+		return
 	}
 	if m.f.Session == nil {
 		c := map[string]int{",": 0, ".": 1, "0": 2}

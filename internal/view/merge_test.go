@@ -396,7 +396,7 @@ func TestMergeAnything(t *testing.T) {
 			g.Conflict("f.md", mk("base"), mk("ours"), mk("theirs"))
 			d := start(t, g.Dir, 120, 30)
 			d.press("R")
-			keys := strings.Fields(", . < > 0 x i n p u U down down up ctrl+v pgup home end left right } { m y Y ? t r w esc ctrl+g A enter o / b")
+			keys := strings.Fields(", . < > 0 x i n p u U down down up ctrl+v pgup home end left right } { m y Y ? t T r w esc ctrl+g A enter o / b")
 			file := read(t, g, "f.md")
 			for i := range 150 {
 				if d.mg == nil {

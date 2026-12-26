@@ -27,7 +27,7 @@ if sys.argv[1:]==['show']:
     for w,h in ((120,40),(200,40)):
         r=Z(conflicted(),w,h,False); r.ready(); r.key('R',.4); r.key(',',.3); r.show('two sides'); r.key(']',.4); r.key('d',.4); r.show('next'); r.key(']',.4); r.show('third'); r.key('q',.2); r.key('q'); print('exit',r.end())
     sys.exit()
-keys=[',','.','<','>','0','x','n','n','p','u','U','i','w','W',']','[','}','{','A','\r','\x1b','q','d','R','R','r','m','y','t','?','\x1b[B','\x1b[A','\x16','\x1b[5~','\x1b[H','\x1b[F','\x1b[C','\x1b[D','o','\x1b[<65;60;10M','\x1b[<64;60;20M','\x1b[<0;60;12M\x1b[<0;60;12m','\x1b[<0;30;20M\x1b[<0;30;20m','\x1b[<0;30;18M\x1b[<32;55;20M\x1b[<0;55;20m']
+keys=[',','.','<','>','0','x','n','n','p','u','U','i','w','W',']','[','}','{','A','\r','\x1b','q','d','R','R','r','m','y','t','T','?','\x1b[B','\x1b[A','\x16','\x1b[5~','\x1b[H','\x1b[F','\x1b[C','\x1b[D','o','\x1b[<65;60;10M','\x1b[<64;60;20M','\x1b[<0;60;12M\x1b[<0;60;12m','\x1b[<0;30;20M\x1b[<0;30;20m','\x1b[<0;30;18M\x1b[<32;55;20M\x1b[<0;55;20m']
 for apple in (True,False):
   for w,h in ((120,30),(200,50),(90,24)):
     r=Z(conflicted(),w,h,apple,dict(GIT_EDITOR=ed)); ok=r.ready(); first=None; n=0; log=[]; gone=False

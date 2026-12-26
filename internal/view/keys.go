@@ -189,6 +189,8 @@ func (a *App) common(k string) bool {
 			a.hooks.SaveEngine(a.engine)
 		}
 		a.schedule()
+	case "T":
+		a.switchTheme()
 	case "f":
 		a.toggleFull()
 	case "R":

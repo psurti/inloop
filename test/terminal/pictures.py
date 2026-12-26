@@ -60,7 +60,7 @@ def sample():
     return d
 if __name__=='__main__':
     random.seed(3); tot=bad=seen=0
-    keys=['\x0e']*6+['\x10']*4+['\x16','\x1b[5~','n','p',']',']','[','f','s','b','\r','\x1b[<65;60;10M','\x1b[<64;60;10M','/a\r','/flow','\x07','?','2','1','}','{','t','\x1b>','\x1b<','v','v','v','r']
+    keys=['\x0e']*6+['\x10']*4+['\x16','\x1b[5~','n','p',']',']','[','f','s','b','\r','\x1b[<65;60;10M','\x1b[<64;60;10M','/a\r','/flow','\x07','?','2','1','}','{','t','T','T','\x1b>','\x1b<','v','v','v','r']
     sizes=((120,30),(200,50),(90,24)); mine=sample()
     def left(r): return r.vt.kit or r.vt.data or r.vt.alt or r.vt.un
     for repo in sys.argv[1:] or [mine]:

@@ -21,13 +21,13 @@ func TestPicture(t *testing.T) {
 	}
 	f := d.Frame()
 	var b strings.Builder
-	b.WriteString("<meta charset=utf8><body style='margin:0;background:#282c33'><pre style='margin:0;font:13px/17px Menlo'>")
+	fmt.Fprintf(&b, "<meta charset=utf8><body style='margin:0;background:#%06x'><pre style='margin:0;font:13px/17px Menlo'>", f.Theme.RGB(bgMain))
 	for i, c := range f.C {
 		w := "normal"
 		if c.St.Bold {
 			w = "bold"
 		}
-		fmt.Fprintf(&b, "<span style='color:#%06x;background:#%06x;font-weight:%s'>%s</span>", c.St.FG, c.St.BG, w, html.EscapeString(c.S))
+		fmt.Fprintf(&b, "<span style='color:#%06x;background:#%06x;font-weight:%s'>%s</span>", f.Theme.RGB(c.St.FG), f.Theme.RGB(c.St.BG), w, html.EscapeString(c.S))
 		if i%f.W == f.W-1 {
 			b.WriteByte('\n')
 		}

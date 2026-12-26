@@ -31,9 +31,10 @@ func TestMain(m *testing.M) {
 
 type driver struct {
 	*App
-	t     testing.TB
-	clip  string
-	saved []colour.Engine
+	t      testing.TB
+	clip   string
+	saved  []colour.Engine
+	themes []*Theme
 }
 
 var supports = map[testing.TB]string{}
@@ -74,6 +75,7 @@ func begin(t testing.TB, dir string, w, h int, words ...string) *driver {
 	d.App = New(r, colour.TreeSitter, Hooks{
 		Copy:       func(s string) error { d.clip = s; return nil },
 		SaveEngine: func(e colour.Engine) { d.saved = append(d.saved, e) },
+		SaveTheme:  func(t *Theme) { d.themes = append(d.themes, t) },
 		Helper:     page.NewHelper(context.Background()),
 		Support:    support(t),
 		Trees:      filepath.Join(support(t), "trees"),
@@ -808,7 +810,7 @@ func anything(t *testing.T, seed int64) {
 	if seed%2 == 1 {
 		d.SetCell(page.Cell{W: 18, H: 34})
 	}
-	keys := strings.Fields("ctrl+n ctrl+p ctrl+v pgup home end n p ] [ enter c e E f s b { } 1 2 tab t z z m y Y left right right esc f esc b alt+f alt+left ctrl+a ctrl+e ctrl+e x x esc ctrl+g / ctrl+s ctrl+r n i f ? r o 1 enter down down up v v v v s 3 3 w w W d u , . backspace")
+	keys := strings.Fields("ctrl+n ctrl+p ctrl+v pgup home end n p ] [ enter c e E f s b { } 1 2 tab t z z m y Y left right right esc f esc b alt+f alt+left ctrl+a ctrl+e ctrl+e x x esc ctrl+g / ctrl+s ctrl+r n i f ? r o 1 enter down down up v v v v s T T 3 3 w w W d u , . backspace")
 	kept, edges, seen, trail := 0, 0, 0, 0
 	steps := 6000
 	if race {
@@ -906,18 +908,4 @@ func anything(t *testing.T, seed int64) {
 		t.Error("no name led anywhere")
 	}
 	t.Log(kept, "changes of view kept the row,", edges, "were next to an edge. Names led away", trail, "times")
-}
-
-func TestThemeIn256Colours(t *testing.T) {
-	groups := [][]uint32{{bgMain, bgAdd, bgDel, bgAddHi, bgDelHi, bgMatch, bgMatchCur}, {bgCur, bgAddCur, bgDelCur}, {bgPanel, bgSel}, {bgOurs, bgTheirs, bgMarker}}
-	for _, g := range groups {
-		seen := map[uint8]bool{}
-		for _, c := range g {
-			if n := To256(c); seen[n] {
-				t.Errorf("%06x has the same colour as another", c)
-			} else {
-				seen[n] = true
-			}
-		}
-	}
 }

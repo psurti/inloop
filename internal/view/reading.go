@@ -456,7 +456,7 @@ func (a *App) readingHelp(move []help) []help {
 		{"{  }, or drag its edge", "narrower, wider sidebar"}, {"Tab", "between sidebar and file"},
 		{"/  Ctrl+S  Ctrl+R", "search; again for next, previous"},
 		{"v", "a page of a Markdown file, or its text"},
-		{"t", "colours: tree-sitter or TextMate"}, {"r", "read the file again"},
+		{"t", "colours: tree-sitter or TextMate"}, {"T", "theme: One Dark or One Light"}, {"r", "read the file again"},
 		{"Esc  Ctrl+G", "close what is open"}, {"?", "this help"}, {"q", "quit"},
 	}
 	own := []help{

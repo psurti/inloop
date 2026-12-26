@@ -45,7 +45,7 @@ func Child() {
 	case drawTask:
 		w, _ := strconv.Atoi(os.Getenv("COLUMNS"))
 		if c := cellFromEnv(); c.W > 0 && c.H > 0 {
-			out = drawPicture(string(src), w, c)
+			out = drawPicture(string(src), w, c, os.Getenv(lightVar) != "")
 		} else {
 			out = drawDiagram(string(src), w)
 		}
@@ -122,10 +122,14 @@ func (h *Helper) Describe(src string) (*Doc, error) {
 // Draw draws a diagram. There is always a result, which may be a reason.
 func (h *Helper) Draw(w Want) *Drawing {
 	g := &Drawing{}
-	warned, err := h.run(drawTask, w.Src, []string{w.Cell.env(), "COLUMNS=" + strconv.Itoa(w.W)}, g)
+	env := []string{w.Cell.env(), "COLUMNS=" + strconv.Itoa(w.W), lightVar + "="}
+	if w.Light {
+		env[2] += "1"
+	}
+	warned, err := h.run(drawTask, w.Src, env, g)
 	switch {
 	case err != nil && w.Cell != Cell{}: // text may be quicker, or avoid a mistake
-		w.Cell = Cell{}
+		w.Cell, w.Light = Cell{}, false
 		return h.Draw(w)
 	case err != nil:
 		return &Drawing{Reason: "This diagram could not be drawn: " + err.Error()}

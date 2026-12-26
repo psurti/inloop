@@ -64,6 +64,7 @@ type screen struct {
 	tcell.Screen
 	tty    *tty
 	mode   colours
+	theme  *view.Theme
 	styles map[view.Style]tcell.Style
 	last   []view.Overlay
 	pics   pictures
@@ -76,9 +77,9 @@ func (s *screen) style(v view.Style) tcell.Style {
 	t := tcell.StyleDefault.Bold(v.Bold).Italic(v.Italic).StrikeThrough(v.Strike)
 	switch s.mode {
 	case full:
-		t = t.Foreground(tcell.NewHexColor(int32(v.FG))).Background(tcell.NewHexColor(int32(v.BG)))
+		t = t.Foreground(tcell.NewHexColor(int32(s.theme.RGB(v.FG)))).Background(tcell.NewHexColor(int32(s.theme.RGB(v.BG))))
 	case by256:
-		t = t.Foreground(tcell.PaletteColor(int(view.To256(v.FG)))).Background(tcell.PaletteColor(int(view.To256(v.BG))))
+		t = t.Foreground(tcell.PaletteColor(int(s.theme.Low(v.FG)))).Background(tcell.PaletteColor(int(s.theme.Low(v.BG))))
 	case none:
 		t = t.Reverse(v.Mark == view.Current || v.Mark == view.Match).Underline(v.Mark == view.Differs || v.Mark == view.Match)
 	}
@@ -100,9 +101,10 @@ func (s *screen) sgr(v view.Style) string {
 	}
 	switch s.mode {
 	case full:
-		p += fmt.Sprintf(";38;2;%d;%d;%d;48;2;%d;%d;%d", v.FG>>16, v.FG>>8&255, v.FG&255, v.BG>>16, v.BG>>8&255, v.BG&255)
+		fg, bg := s.theme.RGB(v.FG), s.theme.RGB(v.BG)
+		p += fmt.Sprintf(";38;2;%d;%d;%d;48;2;%d;%d;%d", fg>>16, fg>>8&255, fg&255, bg>>16, bg>>8&255, bg&255)
 	case by256:
-		p += fmt.Sprintf(";38;5;%d;48;5;%d", view.To256(v.FG), view.To256(v.BG))
+		p += fmt.Sprintf(";38;5;%d;48;5;%d", s.theme.Low(v.FG), s.theme.Low(v.BG))
 	case none:
 		if v.Mark == view.Current || v.Mark == view.Match {
 			p += ";7"
@@ -132,6 +134,11 @@ func (s *screen) overlay(f *view.Frame) []byte {
 }
 
 func (s *screen) draw(f *view.Frame) {
+	if f.Theme != s.theme {
+		s.theme = f.Theme
+		clear(s.styles)
+		s.pics.again = true // the cells below them are written
+	}
 	for i, c := range f.C {
 		if c.S != "" {
 			s.Put(i%f.W, i/f.W, c.S, s.style(c.St))

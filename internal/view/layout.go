@@ -81,6 +81,7 @@ type config struct {
 	one         int       // columns of text that is compared with nothing
 	page        int       // columns of a file's rows, and so of a Markdown page
 	cell        page.Cell // the size of a character, if diagrams are pictures
+	light       bool      // pictures have light colours
 	wide        bool      // there is room for two pages
 }
 

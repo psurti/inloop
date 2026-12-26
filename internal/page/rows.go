@@ -44,6 +44,8 @@ type Want struct {
 	Src  string
 	W    int
 	Cell Cell // draw a picture, if this is not zero
+	// Light asks for a picture for a light background. Text has no colours.
+	Light bool
 }
 
 type Lines struct {

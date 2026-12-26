@@ -4,11 +4,11 @@
 
 **A small terminal viewer for git diffs and merge conflicts. ("zee mini")**
 
-A quick look at git changes from the terminal, for macOS Terminal and iTerm2. It
-shows uncommitted changes and commits side by side or unified, as changed lines
-or full files, in One Dark colours. It also resolves merge
-conflicts, one file at a time, and shows the pull requests of a project on GitHub.
-Files outside a repository can be read too, with Markdown as a page.
+A quick look at git changes from the terminal, for macOS Terminal and iTerm2. It shows
+uncommitted changes and commits side by side or unified, as changed lines or full files,
+in One Dark or One Light colours. It also resolves merge conflicts, one file at a time,
+and shows the pull requests of a project on GitHub. Files outside a repository can be
+read too, with Markdown as a page.
 
 Only resolving conflicts changes your files. Opening a pull request adds its commits
 to `.git`, without a branch or tag. Following a name in it, or `o`, also checks out its
@@ -67,6 +67,7 @@ Press `?` for all keys. The main ones:
 | `,` `.` | List the functions that call it, or that it calls |
 | `u` `i` | List its usages, or go to its implementations. In a list, Enter opens the place |
 | Ctrl+C | The same in another form: `d` `r` `i` `<` `>`, `,` back, and `/` forward |
+| `t` `T` | Switch the colouring engine, tree-sitter or TextMate. Switch the theme, One Dark or One Light |
 | `r` | Refresh |
 | `R` | Resolve the conflicts of the current file |
 
@@ -89,6 +90,7 @@ On the conflict screen:
 | `u` `U` | Undo, redo |
 | `w` | Save progress. git still lists the file as conflicted |
 | `W` | Mark the file resolved, which writes and stages it |
+| `T` | Switch the theme |
 | `]` `[` `q` | Next and previous conflicted file, back to the diff view |
 
 On a page, changed parts have a `+`, and `-` shows where text was removed. Mermaid
@@ -97,8 +99,8 @@ inside tmux, with `NO_COLOR`, and if the pictures' font lacks a letter. If zm fi
 that a text drawing is incomplete, it shows the diagram's source instead.
 
 zm keeps these in `~/Library/Application Support/zm/`: the colouring engine chosen
-with `t`, unsaved decisions about conflicts, and files as they were before zm
-changed them, for 14 days. Only you can read the last two.
+with `t`, the theme chosen with `T`, unsaved decisions about conflicts, and files as they were before
+zm changed them, for 14 days. Only you can read the last two.
 
 ## Test
 

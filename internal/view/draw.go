@@ -25,6 +25,7 @@ func (a *App) Frame() *Frame {
 	}
 	base := Style{FG: fgText, BG: bgMain}
 	f := newFrame(max(a.W, 1), max(a.H, 1), base)
+	f.Theme = a.theme
 	if a.W < 40 || a.H < 10 {
 		f.text(0, 0, a.W, "Please enlarge the window", base)
 		f.settle()
@@ -420,7 +421,7 @@ func (a *App) drawUnified(f *Frame, x, y, w int, d *file, r *vrow, in int, c loo
 // back gives the background of a line and its sign.
 func back(d *file, r *vrow, side int, c look) (Style, string) {
 	st, sign := Style{FG: fgText, BG: bgMain}, " "
-	cur := uint32(bgCur)
+	cur := bgCur
 	if r.change && d.found == nil {
 		switch {
 		case d.text.Sections != nil:
@@ -559,7 +560,7 @@ func (a *App) drawCode(f *Frame, x, y, cols int, d *file, r *vrow, l int32, side
 		e := min(len(s), from+cols*4+4*len(a.query))
 		newMatcher(a.query).each(s[b:e], func(i, j int) { ms = append(ms, [2]int{b + i, b + j}) })
 	}
-	hi := uint32(bgAddHi)
+	hi := bgAddHi
 	if side == 0 {
 		hi = bgDelHi
 	}
@@ -697,7 +698,7 @@ func (a *App) drawFiles(f *Frame, y, w int) {
 		f.text(w-len(c)-1, y+i, w, c, m)
 		end := w - len(c) - 2
 		b := m
-		b.FG = map[byte]uint32{'A': fgAdd, '?': fgAdd, 'D': fgDel, 'U': fgDel}[d.Status]
+		b.FG = map[byte]Role{'A': fgAdd, '?': fgAdd, 'D': fgDel, 'U': fgDel}[d.Status]
 		if b.FG == 0 {
 			b.FG = fgWarn
 		}
@@ -798,7 +799,7 @@ func (a *App) helpLines() []help {
 		{"f", "changed lines or full files"}, {"s", "side by side or unified; on a page, one or two"},
 		{"v", "a page of a Markdown file or description, or its text"},
 		{"R", "resolve the conflicts of a file"},
-		{"t", "colours: tree-sitter or TextMate"}, {"r", "refresh"},
+		{"t", "colours: tree-sitter or TextMate"}, {"T", "theme: One Dark or One Light"}, {"r", "refresh"},
 		{"Esc  Ctrl+G", "close what is open"}, {"?", "this help"}, {"q", "quit"},
 	}
 	if a.sideFocus {

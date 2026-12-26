@@ -203,9 +203,7 @@ func (a *App) togglePages(fi int) {
 	case f.only() >= 0:
 		a.msg = otherVersion
 	case !f.md.paged: // it is still being prepared
-		f.md.next.two = !f.md.next.two
-		a.msg = preparing
-		a.schedule()
+		a.askPage(fi, !f.md.next.two, map[bool]string{true: "Two pages", false: "Page"}[!f.md.next.two])
 	case f.md.next != nil:
 		f.md.next = nil
 		a.msg = "The page stays as it is"
@@ -412,6 +410,9 @@ func colourBlocks(c *colour.Colourer, e colour.Engine, d *page.Doc) [][]uint32 {
 // pagesReady is true when nothing more will change on a file's page.
 func (a *App) pagesReady(i int) bool {
 	f := a.doc.files[i]
+	if f.loaded && !f.hasText() { // it could not be read. The page comes if a refresh can
+		return true
+	}
 	if f.md.next != nil || len(f.missing()) > 0 {
 		return false
 	}
@@ -496,6 +497,8 @@ func (a *App) keepPage(f, n *file) {
 	} else if why := n.noPage(); why != "" {
 		n.md.paged, n.md.next = false, nil
 		a.msg, a.noted = why, true
+	} else { // what it waited for can be there already
+		n.advance()
 	}
 }
 

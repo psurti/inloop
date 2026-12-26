@@ -677,7 +677,11 @@ func (a *App) schedule() {
 				a.loading--
 				a.stale = true
 				for k, i := range ids {
-					d.files[i].take(got[k])
+					f := d.files[i]
+					f.take(got[k])
+					if why := f.noPage(); why != "" && f.md.next != nil && a.msg == preparing {
+						a.msg = why
+					}
 					if i < len(a.lay) {
 						a.lay[i] = nil
 					}

@@ -101,7 +101,14 @@ func (d *driver) settle() {
 	end := time.Now().Add(20 * time.Second)
 	for d.Run(); !d.idle(); d.Run() {
 		if time.Now().After(end) {
-			d.t.Fatal("still busy after 20 seconds")
+			var files []string
+			for i, f := range d.doc.files {
+				if !d.pagesReady(i) || f.waiting() || f.queued || f.hasText() && !f.message && f.colours[d.engine] == nil {
+					files = append(files, fmt.Sprintf("%s %c: page %v, next %v, missing %v, reading %v, waiting %v, queued %v, text %v, problem %q, group %v, facts %q, docs %v", f.Path, f.Status, f.md.paged, f.md.next, f.missing(), f.md.parsed.reading, f.waiting(), f.queued, f.hasText(), f.problem, f.Group, f.facts, f.md.parsed.docs))
+				}
+			}
+			d.t.Fatalf("still busy after 20 seconds: %d tasks, %d answers, started %v, refreshing %v, opening %v, seeking %q, late %v, searching %v, busy %q, logging %v, files %q",
+				d.running.Load(), d.waiting(), d.started, d.refreshing, d.opening, d.seeking, d.late != nil, d.searching, d.busy, d.logging, files)
 		}
 		time.Sleep(time.Millisecond / 2)
 	}

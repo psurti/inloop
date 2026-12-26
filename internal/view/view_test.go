@@ -26,6 +26,7 @@ func TestMain(m *testing.M) {
 	if race { // more only makes the detector's own work slower
 		runtime.GOMAXPROCS(min(4, runtime.GOMAXPROCS(0)))
 	}
+	rest = 0 // tests wait for the answer anyway
 	os.Exit(m.Run())
 }
 

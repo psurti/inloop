@@ -49,6 +49,7 @@ func (a *App) Frame() *Frame {
 	if a.sideOn {
 		a.drawSide(f)
 	}
+	a.drawPanel(f)
 	a.drawBottom(f)
 	if a.help {
 		a.drawHelp(f)
@@ -143,6 +144,16 @@ func (a *App) drawBottom(f *Frame) {
 	case a.pick != nil:
 		from, to := a.picked()
 		msg = "Selecting " + plural(to-from+1, "row", "rows") + ". y copies, Ctrl+G stops"
+	}
+	if msg == "" && a.overText() { // the hints stay the same from line to line
+		k := tiny
+		if a.W >= 120 {
+			k = short
+		}
+		end := a.W - len(k) - 2
+		f.text(end+1, y, a.W, k, stMuted)
+		f.text(1, y, end, a.blameLine(end-2), stMuted)
+		return
 	}
 	if msg == "" {
 		for _, k := range []string{long, short, tiny} {
@@ -818,6 +829,7 @@ func (a *App) helpLines() []help {
 		{"Left  Right, Ctrl+B Ctrl+F", "along the line, or side of two pages"}, {"Esc b  Esc f, Option+arrows", "previous, next word"},
 		{"Ctrl+A  Ctrl+E", "start, end of the line"}, {"x", "old or new side"},
 		{"o  Esc Enter", "open in your editor, at the cursor"},
+		{"B", "who last changed the line, and why; Enter opens it"},
 		{"w  W", "next, previous name in the code"}, {"d  Backspace", "definition of the name; back"},
 		{",  .", "callers, callees of the name"}, {"u  i", "its usages, implementations; Enter opens one"},
 		{"Ctrl+C", "the same with d r i < > , and / forward"},

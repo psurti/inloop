@@ -20,7 +20,8 @@ var errChanged = errors.New("the file changed while it was being read. Press r t
 
 // Load reads complete diffs. The files must share one group. For a commit or
 // a comparison, base and commit name the two sides. Without a commit, base is
-// compared with the working files.
+// compared with the working files. For staged files, base is the commit that
+// they were listed against, or "" for the current one.
 func (r *Repo) Load(base, commit string, fs []*doc.File) []Loaded {
 	res := make([]Loaded, len(fs))
 	if len(fs) == 0 {
@@ -51,7 +52,9 @@ func (r *Repo) Load(base, commit string, fs []*doc.File) []Loaded {
 				a = append(a, commit)
 			}
 		case doc.Staged:
-			a = append(a, "--cached")
+			if a = append(a, "--cached"); base != "" {
+				a = append(a, base)
+			}
 		}
 		a = append(a, "--")
 		want := 0

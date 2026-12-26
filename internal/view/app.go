@@ -28,6 +28,7 @@ type document struct {
 	pull    *github.Pull    // the pull request that the comparison shows, or nil
 	files   []*file
 	empty   string // shown when there are no files
+	head    string // the commit that uncommitted files are compared with, or ""
 
 	// For code that was opened by following a name.
 	still bool      // the text is complete, and cannot be loaded again
@@ -128,6 +129,7 @@ type App struct {
 	comparing
 	reviewing
 	navigating
+	blaming
 	shelf shelf
 
 	mg    *merging // the conflict screen, if it is open
@@ -228,7 +230,7 @@ func (a *App) Start() {
 }
 
 func changesDoc(s *git.State) *document {
-	d := &document{title: "Uncommitted changes", empty: "No uncommitted changes"}
+	d := &document{title: "Uncommitted changes", empty: "No uncommitted changes", head: s.Head}
 	if s.Branch != "" {
 		d.title += " on " + s.Branch
 	}
@@ -326,6 +328,7 @@ func (a *App) Run() {
 		a.reach()
 	}
 	a.schedule()
+	a.watchLine()
 }
 
 // background runs fn in a goroutine and brings a crash back to the loop, so
@@ -367,6 +370,7 @@ func (a *App) open(d *document) {
 	a.doc = d
 	a.goal = nil
 	a.stopSeek()
+	a.dropBlames()
 	a.loading, a.painting = 0, 0
 	a.side, a.pick = 1, nil
 	a.lay = nil // it belongs to the document before
@@ -381,6 +385,7 @@ func (a *App) Resize(w, h int) {
 	if w == a.W && h == a.H {
 		return
 	}
+	a.closePanel()
 	p, row := a.mark(), a.cur-a.top
 	was := a.W
 	a.W, a.H = w, h
@@ -392,6 +397,7 @@ func (a *App) Resize(w, h int) {
 	}
 	a.relayout(p, min(row, a.body()-1))
 	a.schedule()
+	a.watchLine()
 }
 
 // y0 is the first screen row of the main area. A row above it says that a
@@ -774,7 +780,7 @@ func (a *App) loader(d *document, ids []int) func() []git.Loaded {
 	for k, i := range ids {
 		fs[k] = d.files[i].File
 	}
-	base, id := "", ""
+	base, id := d.head, ""
 	if d.commit != nil {
 		base, id = d.commit.Base, d.commit.ID
 	}
@@ -820,7 +826,7 @@ func (f *file) take(g git.Loaded) {
 // Ready is true when nothing is left to load or colour.
 func (a *App) Ready() bool {
 	seeking := a.seeking != "" && a.late == nil // an answer can wait for the end of a search
-	if !a.started || a.refreshing || a.opening || seeking || a.busy != "" || a.mg != nil && a.mg.colouring(a.engine) {
+	if !a.started || a.refreshing || a.opening || seeking || a.busy != "" || a.resting != nil || a.asking != nil || a.panel != nil && !a.panel.ready || a.mg != nil && a.mg.colouring(a.engine) {
 		return false
 	}
 	for i, f := range a.doc.files {
@@ -925,6 +931,7 @@ func (a *App) refresh() {
 
 func (a *App) refreshed(m string) {
 	a.refreshing = false
+	a.dropBlames()
 	if !a.noted || m != "Refreshed" {
 		a.msg = m
 	}
@@ -1034,6 +1041,7 @@ func (a *App) swap(w *swap, tries int) {
 		a.restore()
 	}
 	a.doc = next
+	a.dropBlames()
 	a.lay = nil
 	a.unfold(a.searching)
 	if hadPlace {

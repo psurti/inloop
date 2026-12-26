@@ -122,7 +122,7 @@ func (a *App) projectOf(d *document) *site {
 	}
 	s := a.sites[dir]
 	if s == nil {
-		s = &site{dir: dir}
+		s = &site{dir: dir, consent: &consent{}}
 		if a.sites == nil {
 			a.sites = map[string]*site{}
 		}

@@ -12,6 +12,8 @@ const escWait = 2 * time.Second
 
 // Key handles one key, named as in "ctrl+n", "down", "enter", "esc" or "a".
 func (a *App) Key(k string) {
+	a.unrest() // a held key must not count as resting
+	defer a.watchLine()
 	a.msg, a.goal = "", nil
 	if strings.HasPrefix(k, "alt+") {
 		k = "esc " + k[4:]
@@ -53,6 +55,9 @@ func (a *App) Key(k string) {
 		}
 	}
 	if a.help && a.helpKey(k) {
+		return
+	}
+	if a.panel != nil && a.panelKey(k) {
 		return
 	}
 	switch k {
@@ -195,6 +200,8 @@ func (a *App) common(k string) bool {
 		a.toggleFull()
 	case "R":
 		a.resolveCurrent()
+	case "B":
+		a.showBlame()
 	case "v":
 		if !a.none() {
 			fi, _, _ := a.locate(a.cur)
@@ -454,9 +461,10 @@ func (a *App) expand(below bool) {
 // dismiss closes the help or a question, as a click does.
 func (a *App) dismiss() bool {
 	p := a.ask
-	if !a.help && p == nil {
+	if !a.help && p == nil && a.panel == nil {
 		return false
 	}
+	a.closePanel()
 	a.help, a.ask = false, nil
 	if p != nil && p.no != nil {
 		p.no()
@@ -466,6 +474,8 @@ func (a *App) dismiss() bool {
 
 // Mouse handles "left", "drag", "release", "up" and "down" at a cell.
 func (a *App) Mouse(x, y int, b string) {
+	a.unrest()
+	defer a.watchLine()
 	if a.mg != nil {
 		a.mergeMouse(x, y, b)
 		return
@@ -479,6 +489,7 @@ func (a *App) Mouse(x, y int, b string) {
 	inSide := a.sideOn && x < sideW && inBody
 	switch b {
 	case "up", "down":
+		a.closePanel()
 		switch {
 		case a.help:
 			a.helpTop += n / 3

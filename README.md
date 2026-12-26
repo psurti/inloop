@@ -61,6 +61,7 @@ Press `?` for all keys. The main ones:
 | `x` | Side by side: the old or the new side, for the cursor and for copying with `y` |
 | `/` or Ctrl+S | Search |
 | `o` | Open the file in the editor git uses, at the cursor in Vim and VS Code, and at the line in others |
+| `B` | Show the message of the commit that last changed the line. The bottom line names that commit when the cursor rests. Enter opens it at that line, and Backspace leads back. `B` on its old text goes further back |
 | `w` `W` | Next and previous name in the code |
 | `d` | Go to the definition of the name at the cursor |
 | Backspace | Back to where you were |

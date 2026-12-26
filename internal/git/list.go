@@ -93,7 +93,11 @@ func (r *Repo) Changes() (*State, error) {
 		}
 	}
 	if staged {
-		fs, err := r.list(r.Top, doc.Staged, append([]string{"--cached"}, skip...)...)
+		cached := []string{"--cached"}
+		if s.Head != "" { // the user can switch to another commit at any time
+			cached = append(cached, s.Head)
+		}
+		fs, err := r.list(r.Top, doc.Staged, append(cached, skip...)...)
 		if err != nil {
 			return nil, err
 		}

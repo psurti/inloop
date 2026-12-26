@@ -27,12 +27,18 @@ type site struct {
 	commit string // "" for the user's own files
 	dir    string // the project of a file that was opened by its path, or ""
 	fork   bool   // the code comes from somebody without write access to the project
-	agreed bool   // the user lets a language server read it all the same
+
+	// A commit that was opened from another site can share its answer.
+	consent *consent
 
 	servers lsp.Pool
 	mu      sync.Mutex // held while the worktree is being made
 	tree    *git.Tree
 }
+
+// consent is whether the user lets a language server read the files all the
+// same.
+type consent struct{ given bool }
 
 // stop is a place that the reader left by following a name.
 type stop struct {
@@ -170,7 +176,7 @@ func (a *App) siteOf(d *document) *site {
 	}
 	s := a.sites[id]
 	if s == nil {
-		s = &site{commit: id}
+		s = &site{commit: id, consent: &consent{}}
 		if a.sites == nil {
 			a.sites = map[string]*site{}
 		}
@@ -338,14 +344,14 @@ func (a *App) look(k lsp.Kind) {
 		return
 	}
 	q := query{k: k, name: text[from:to], line: line - 1, off: off, text: text, server: server, site: s, path: f.Path, abs: f.abs, shown: f.text}
-	if s.fork && !s.agreed {
+	if s.fork && !s.consent.given {
 		a.ask = &prompt{text: "This pull request comes from a fork. " + server.Name + " may run code from it. Enter starts it, Esc cancels",
-			yes: func() { s.agreed = true; a.start(q) }}
+			yes: func() { s.consent.given = true; a.start(q) }}
 		return
 	}
-	if s.dir != "" && !s.agreed && !lsp.Here(s.dir) { // plain zm does not ask there either
+	if s.dir != "" && !s.consent.given && !lsp.Here(s.dir) { // plain zm does not ask there either
 		a.ask = &prompt{text: "Start " + server.Name + "? Enter: yes, Esc: no. It may run code from " + homely(s.dir),
-			yes: func() { s.agreed = true; a.start(q) }}
+			yes: func() { s.consent.given = true; a.start(q) }}
 		return
 	}
 	a.start(q)
@@ -663,11 +669,14 @@ func (a *App) standing() (s stop) {
 const trail = 100 // stops that are kept
 
 // visit notes the present place before a name leads away from it.
-func (a *App) visit() {
+func (a *App) visit() { a.depart(a.standing()) }
+
+// depart adds a place to the way back.
+func (a *App) depart(s stop) {
 	if n := len(a.back); n >= trail {
 		a.back = slices.Clone(a.back[n-trail+1:])
 	}
-	a.back, a.ahead = append(a.back, a.standing()), nil
+	a.back, a.ahead = append(a.back, s), nil
 }
 
 // retrace goes to the last of one list of stops, and notes the present place

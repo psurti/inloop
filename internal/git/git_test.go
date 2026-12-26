@@ -86,7 +86,15 @@ func snapshot(t *testing.T, dir string) map[string]string {
 func readAll(t *testing.T, r *Repo) {
 	s := changes(t, r)
 	for _, f := range s.Files {
-		r.Load("", "", []*doc.File{f})
+		l := r.Load("", "", []*doc.File{f})[0]
+		if l.Text == nil || f.Group == doc.Untracked || f.Group == doc.Conflicted {
+			continue
+		}
+		for side, p := range []string{f.OldPath, f.Path} {
+			if _, err := r.Blame(context.Background(), Subject{Commit: s.Head, Path: p, Text: l.Text, Side: side}.Converted()); err != nil {
+				t.Error(p, side, err)
+			}
+		}
 	}
 	es, err := r.Log(s.Head, 0, 50)
 	if err != nil {
@@ -179,6 +187,9 @@ func TestProgramsInSettingsDoNotRun(t *testing.T) {
 		t.Errorf("compared %q", got)
 	}
 	readAll(t, r)
+	if _, err := r.Blame(context.Background(), Subject{Commit: g.Git("rev-parse", "HEAD"), Path: "a.x", Text: doc.Plain("two\n"), Side: 1, Stored: true}); err != nil {
+		t.Error(err)
+	}
 	if b, err := os.ReadFile(ran); err == nil {
 		t.Errorf("these ran: %s", b)
 	}

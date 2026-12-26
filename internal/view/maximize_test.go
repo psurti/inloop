@@ -30,6 +30,7 @@ func TestMaximize(t *testing.T) {
 		d := start(t, g.Dir, w, 24)
 		d.goTo("b line 3")
 		d.scroll(-2) // so that a.txt is on the screen too
+		d.settle()
 		was, side := d.screen(), d.sideOn
 		if !strings.Contains(was, "a line 29") {
 			t.Fatalf("%d columns: a.txt is not on the screen:\n%s", w, was)

@@ -282,6 +282,8 @@ func (a *App) mainKey(k string) {
 		a.expand(k == "e")
 	case "o", "esc enter":
 		a.openFile()
+	case "z":
+		a.maximize()
 	case "m":
 		p := a.mark()
 		a.pick = &p
@@ -295,12 +297,13 @@ func (a *App) mainKey(k string) {
 
 func (a *App) page(n int) {
 	r, was := a.cur-a.top, a.cur
-	a.top = min(max(0, a.top+n*max(1, a.body()-2)), a.limit())
-	a.cur = min(a.top+r, a.total()-1)
+	lo, hi := a.window()
+	a.top = min(max(lo, a.top+n*max(1, a.body()-2)), a.limit())
+	a.cur = min(a.top+r, hi-1)
 	if a.cur == was { // already at an edge
-		a.cur = 0
+		a.cur = lo
 		if n > 0 {
-			a.cur = a.total() - 1
+			a.cur = hi - 1
 		}
 	}
 	a.moveTo(a.cur)
@@ -342,9 +345,9 @@ func (a *App) nextChange(dir int) {
 			if first(i) {
 				to := a.tops[fi] + int(L.marks[i])
 				if to < a.top || to >= a.top+a.body() { // leave some context above
-					a.top = min(max(0, to-a.body()/4), a.limit())
+					a.top = max(0, to-a.body()/4)
 				}
-				a.moveTo(to)
+				a.leap(to)
 				a.toFound()
 				return
 			}
@@ -538,7 +541,7 @@ func (a *App) Mouse(x, y int, b string) {
 }
 
 func (a *App) click(x, y int) {
-	if a.none() || y >= a.total() {
+	if _, hi := a.window(); a.none() || y >= hi {
 		return
 	}
 	f, r, fi := a.row(y)

@@ -142,7 +142,7 @@ func (a *App) nextName(dir int) {
 				to = at[len(at)-1]
 			}
 			a.side = 1
-			a.moveTo(a.tops[fi] + L.y(i))
+			a.leap(a.tops[fi] + L.y(i))
 			if u, ok := a.under(); ok {
 				a.cursorTo(u, to)
 			}

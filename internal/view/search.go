@@ -395,10 +395,10 @@ func (a *App) nextMatch(here bool) {
 			}
 			y += a.tops[fi]
 			if y < a.top || y >= a.top+a.body() {
-				a.top = min(max(0, y-a.body()/2), a.limit())
+				a.top = max(0, y-a.body()/2)
 			}
 			a.side = side
-			a.moveTo(y)
+			a.leap(y)
 			if u, ok := a.under(); ok && at >= 0 {
 				a.col = u.column(at)
 			}

@@ -68,6 +68,10 @@ func (a *App) drawTop(f *Frame) {
 	f.fill(0, 0, a.W, stPanel)
 	lab := fullLabel(a.cfg.full)
 	end := a.W - len(lab) - 2
+	if a.maxed && !a.doc.list {
+		end -= len(maxLabel)
+		f.text(end+1, 0, a.W, maxLabel, Style{FG: fgAccent, BG: bgPanel, Bold: true})
+	}
 	x := f.text(1, 0, end, a.doc.title, stMuted)
 	f.text(x+2, 0, end, a.doc.subject(), stPanel)
 	if a.reading() {
@@ -162,7 +166,8 @@ func (a *App) drawMain(f *Frame) {
 	if a.pick != nil {
 		from, to = a.picked()
 	}
-	for y := 0; y < a.body() && a.top+y < a.total(); y++ {
+	_, hi := a.window()
+	for y := 0; y < a.body() && a.top+y < hi; y++ {
 		L := a.lay[fi]
 		r := &L.rows[i]
 		at := a.top + y
@@ -188,18 +193,19 @@ func (a *App) drawMain(f *Frame) {
 type look struct{ cur, pick bool }
 
 func (a *App) drawBar(f *Frame) {
-	h, tot := a.body(), max(a.total(), 1)
-	if len(a.barMarks) != h {
-		a.barMarks = make([]bool, h)
+	lo, hi := a.window()
+	h, tot := a.body(), max(hi-lo, 1)
+	if len(a.barMarks) != h || a.barFrom != lo {
+		a.barMarks, a.barFrom = make([]bool, h), lo
 		for i, L := range a.lay {
-			if a.cfg.full || L.page != nil {
+			if a.tops[i] >= lo && a.tops[i] < hi && (a.cfg.full || L.page != nil) {
 				for _, m := range L.marks {
-					a.barMarks[min(h-1, (a.tops[i]+int(m))*h/max(tot, h))] = true
+					a.barMarks[min(h-1, (a.tops[i]-lo+int(m))*h/max(tot, h))] = true
 				}
 			}
 		}
 	}
-	t0, t1 := a.top*h/tot, (a.top+h)*h/tot
+	t0, t1 := (a.top-lo)*h/tot, (a.top-lo+h)*h/tot
 	for y := 0; y < h; y++ {
 		st := Style{FG: fgAccent, BG: bgPanel}
 		if y >= t0 && y <= t1 {
@@ -814,6 +820,7 @@ func (a *App) helpLines() []help {
 		{"w  W", "next, previous name in the code"}, {"d  Backspace", "definition of the name; back"},
 		{",  .", "callers, callees of the name"}, {"u  i", "its usages, implementations; Enter opens one"},
 		{"Ctrl+C", "the same with d r i < > , and / forward"},
+		{"z", "only this file; again for all"},
 		{"m, or drag", "start selecting lines"}, {"y  Esc w", "copy the selected lines"},
 		{"Y", "copy the path or commit identifier"},
 	}...), both...)

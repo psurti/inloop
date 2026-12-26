@@ -54,6 +54,7 @@ Press `?` for all keys. The main ones:
 | `n` `p`, `]` `[` | Next and previous change, next and previous file |
 | `f` | Changed lines or full files |
 | `v` | A Markdown file as a rendered page, or its diff. A pull request's description as a page, or its original text |
+| `z` | Maximize the file at the cursor: only that file, without the sidebar. Again to restore the view, as showing the sidebar also does. `]` and `[` show the next and previous file |
 | `s` | Side by side or unified. On a page, one page or old and new |
 | Left, Right | Move the cursor along the line. Option with them, or Esc `b` and Esc `f`, moves by word |
 | Ctrl+A, Ctrl+E | Start and end of the line |

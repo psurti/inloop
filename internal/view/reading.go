@@ -468,6 +468,7 @@ func (a *App) readingHelp(move []help) []help {
 		{"n  p", "in such a list: next, previous place; e shows more"},
 		{"Ctrl+C", "the same with d r i < > , and / forward"},
 		{"o  Esc Enter", "open in your editor, at the cursor"},
+		{"z", "hide the sidebar; again to restore it"},
 		{"m, or drag", "start selecting lines"}, {"y  Esc w", "copy the selected lines"}, {"Y", "copy the full path"},
 	}
 	if a.sideFocus {

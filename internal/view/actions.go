@@ -22,7 +22,8 @@ func (a *App) picked() (int, int) {
 	if a.pick == nil {
 		return a.cur, a.cur
 	}
-	y := a.find(*a.pick)
+	lo, hi := a.window() // hidden files are never selected
+	y := max(lo, min(a.find(*a.pick), hi-1))
 	return min(y, a.cur), max(y, a.cur)
 }
 

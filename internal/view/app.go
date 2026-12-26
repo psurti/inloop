@@ -119,6 +119,7 @@ type App struct {
 	drawing           map[page.Want]bool // diagrams that are being drawn
 
 	sidebar
+	maximizing
 	history
 	comparing
 	reviewing
@@ -141,6 +142,7 @@ type App struct {
 
 	search
 	barMarks []bool
+	barFrom  int          // the row that its marks begin with
 	stale    bool         // a background task changed what the layout depends on
 	running  atomic.Int32 // background tasks
 }
@@ -351,6 +353,9 @@ func (a *App) open(d *document) {
 	default:
 		a.doc.forget()
 	}
+	if a.maxed && a.doc != d && !a.tracing { // following a name keeps it
+		a.restore()
+	}
 	a.gen++
 	a.doc = d
 	a.goal = nil
@@ -374,7 +379,7 @@ func (a *App) Resize(w, h int) {
 	a.W, a.H = w, h
 	switch {
 	case w >= wide:
-		a.sideOn = !a.sideHid
+		a.sideOn = !a.sideHid && !a.maxed
 	case was == 0 || was >= wide:
 		a.sideOn, a.sideFocus = false, false
 	}
@@ -538,7 +543,11 @@ func (a *App) find(p place) int {
 	return a.tops[p.file] + L.y(best) + in
 }
 
-func (a *App) limit() int { return max(0, a.total()-a.body()) }
+// limit is the last screen row that can be at the top.
+func (a *App) limit() int {
+	lo, hi := a.window()
+	return max(lo, hi-a.body())
+}
 
 // relayout recalculates what has changed, and puts the current line back on
 // its screen row.
@@ -581,7 +590,8 @@ func (a *App) relayout(p place, row int) {
 			}
 		}
 	}
-	a.top = min(max(0, a.cur-row), a.limit())
+	lo, _ := a.window()
+	a.top = min(max(lo, a.cur-row), a.limit())
 	if a.cur >= a.top+a.body() {
 		a.top = a.cur - a.body() + 1
 	}
@@ -603,7 +613,9 @@ func (a *App) moveTo(y int) {
 	if a.none() {
 		return
 	}
-	a.cur = max(0, min(y, a.total()-1))
+	lo, hi := a.window()
+	a.cur = max(lo, min(y, hi-1))
+	a.top = min(max(lo, a.top), a.limit())
 	if a.cur < a.top {
 		a.top = a.cur
 	}
@@ -613,12 +625,20 @@ func (a *App) moveTo(y int) {
 	a.schedule()
 }
 
+// leap moves to a line that may be in another file. If one file is maximized,
+// the other one takes its place.
+func (a *App) leap(y int) {
+	a.cur = y
+	a.moveTo(y)
+}
+
 func (a *App) scroll(n int) {
 	if a.none() {
 		return
 	}
-	a.top = min(max(0, a.top+n), a.limit())
-	a.cur = min(max(a.cur, a.top), a.top+a.body()-1, a.total()-1)
+	lo, hi := a.window()
+	a.top = min(max(lo, a.top+n), a.limit())
+	a.cur = min(max(a.cur, a.top), a.top+a.body()-1, hi-1)
 	a.schedule()
 }
 
@@ -637,7 +657,8 @@ const batch = 16
 // visible gives the first and last file on the screen.
 func (a *App) visible() (int, int) {
 	f0, _, _ := a.locate(a.top)
-	f1, _, _ := a.locate(a.top + a.body() - 1)
+	_, hi := a.window()
+	f1, _, _ := a.locate(min(a.top+a.body(), hi) - 1)
 	return f0, f1
 }
 
@@ -993,6 +1014,9 @@ func (a *App) swap(w *swap, tries int) {
 	a.loading, a.painting = 0, 0
 	a.pick = nil
 	w.install()
+	if a.maxed && len(next.files) == 0 { // nothing is left that could be alone
+		a.restore()
+	}
 	a.doc = next
 	a.lay = nil
 	a.unfold(a.searching)

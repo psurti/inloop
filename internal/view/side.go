@@ -116,7 +116,10 @@ func (a *App) sideLen() int {
 
 func (a *App) showSide(on, focus bool) {
 	if on != a.sideOn {
-		a.change(nil, func() { a.sideOn = on })
+		a.change(nil, func() {
+			a.sideOn = on
+			a.maxed = a.maxed && !on // there is no room for both
+		})
 	}
 	a.sideFocus = on && focus
 	if on {

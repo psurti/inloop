@@ -754,7 +754,7 @@ func (d *driver) toName(r *rand.Rand) {
 	}
 	d.side = 1
 	for y, n := r.Intn(d.total()), 0; n < d.total(); y, n = (y+1)%d.total(), n+1 {
-		d.moveTo(y)
+		d.leap(y)
 		if f, v, _ := d.row(y); strings.HasSuffix(f.Path, ".go") && d.newLine(f, v, 1) > 0 {
 			d.Key("ctrl+a")
 			if s := d.rest(); s != "" && isWord(s[0]) && s[0] < 0x80 {
@@ -808,7 +808,7 @@ func anything(t *testing.T, seed int64) {
 	if seed%2 == 1 {
 		d.SetCell(page.Cell{W: 18, H: 34})
 	}
-	keys := strings.Fields("ctrl+n ctrl+p ctrl+v pgup home end n p ] [ enter c e E f s b { } 1 2 tab t m y Y left right right esc f esc b alt+f alt+left ctrl+a ctrl+e ctrl+e x x esc ctrl+g / ctrl+s ctrl+r n i f ? r o 1 enter down down up v v v v s 3 3 w w W d u , . backspace")
+	keys := strings.Fields("ctrl+n ctrl+p ctrl+v pgup home end n p ] [ enter c e E f s b { } 1 2 tab t z z m y Y left right right esc f esc b alt+f alt+left ctrl+a ctrl+e ctrl+e x x esc ctrl+g / ctrl+s ctrl+r n i f ? r o 1 enter down down up v v v v s 3 3 w w W d u , . backspace")
 	kept, edges, seen, trail := 0, 0, 0, 0
 	steps := 6000
 	if race {
@@ -820,9 +820,10 @@ func anything(t *testing.T, seed int64) {
 		if d.none() || d.doc != before {
 			return
 		}
+		lo, _ := d.window()
 		if d.cur-d.top == row {
 			kept++
-		} else if d.top == 0 || d.top == d.limit() || row >= d.body() {
+		} else if d.top == lo || d.top == d.limit() || row >= d.body() {
 			edges++
 		} else {
 			t.Fatalf("step %d: row %d became %d", i, row, d.cur-d.top)
@@ -880,7 +881,7 @@ func anything(t *testing.T, seed int64) {
 		if d.none() {
 			continue
 		}
-		if d.cur < d.top || d.cur >= d.top+d.body() || d.cur >= d.total() {
+		if lo, hi := d.window(); d.top < lo || d.cur < d.top || d.cur >= d.top+d.body() || d.cur >= hi {
 			t.Fatalf("step %d: line %d is not on the screen, which starts at %d", i, d.cur, d.top)
 		}
 		if f := d.Frame(); f.CurX >= 0 {

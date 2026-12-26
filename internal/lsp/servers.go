@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -20,6 +21,7 @@ type Server struct {
 	install  string
 	programs []program         // the first one that is installed is used
 	files    map[string]string // file extension -> the protocol's name for the language
+	projects []string          // files that mark the folder of a project
 	settings map[string]any    // by section
 	options  any               // sent at the start
 	// Some answer before they know the project, and then leave places out. loaded
@@ -50,18 +52,21 @@ var servers = []*Server{
 		Name: "gopls", language: "Go", install: "go install golang.org/x/tools/gopls@latest",
 		programs: []program{{name: "gopls"}},
 		files:    map[string]string{".go": "go"},
+		projects: []string{"go.work", "go.mod"},
 	},
 	{
 		Name: "vtsls", language: "TypeScript and JavaScript", install: "npm install -g @vtsls/language-server",
 		programs: []program{{"vtsls", stdio, "vtsls"}, {"typescript-language-server", stdio, "typescript-language-server"}},
 		files: map[string]string{".ts": "typescript", ".mts": "typescript", ".cts": "typescript", ".tsx": "typescriptreact",
 			".js": "javascript", ".mjs": "javascript", ".cjs": "javascript", ".jsx": "javascriptreact"},
+		projects: []string{"tsconfig.json", "jsconfig.json", "package.json"},
 		settings: map[string]any{"typescript": map[string]any{"disableAutomaticTypeAcquisition": true}},
 	},
 	{
 		Name: "basedpyright", language: "Python", install: "npm install -g basedpyright",
 		programs: []program{{"basedpyright-langserver", stdio, "basedpyright"}, {"pyright-langserver", stdio, "pyright"}},
 		files:    map[string]string{".py": "python", ".pyi": "python"},
+		projects: []string{"pyproject.toml", "pyrightconfig.json", "setup.py", "requirements.txt"},
 		loaded: func(method string, params []byte) bool { // "Found 2 source files", or "No source files found."
 			return method == "window/logMessage" && bytes.Contains(params, []byte("source file"))
 		},
@@ -71,6 +76,7 @@ var servers = []*Server{
 		Name: "rust-analyzer", language: "Rust", install: "rustup component add rust-analyzer",
 		programs: []program{{name: "rust-analyzer"}},
 		files:    map[string]string{".rs": "rust"},
+		projects: []string{"Cargo.toml"},
 		settings: map[string]any{"rust-analyzer": rust}, options: rust,
 		loaded: func(method string, params []byte) bool {
 			var s struct{ Quiescent bool }
@@ -91,6 +97,51 @@ func For(path string) (*Server, error) {
 		ext = "these"
 	}
 	return nil, fmt.Errorf("zm has no code navigation for %s files, only for Go, TypeScript, JavaScript, Python and Rust", ext)
+}
+
+// Project finds the folder that a file belongs to, for a file that was not
+// found through a repository: the repository around it, or else the nearest
+// folder that the language marks as a project, or else its own folder. It is ""
+// rather than the home folder or /, because a server reads all that is in it.
+func (s *Server) Project(path string) string {
+	home, _ := os.UserHomeDir()
+	if h, err := filepath.EvalSymlinks(home); err == nil {
+		home = h
+	}
+	has := func(dir, name string) bool { _, err := os.Lstat(filepath.Join(dir, name)); return err == nil }
+	own, marked := filepath.Dir(path), ""
+	for d := own; d != home && d != filepath.Dir(d); d = filepath.Dir(d) {
+		if has(d, ".git") {
+			return d
+		}
+		if marked == "" && slices.ContainsFunc(s.projects, func(n string) bool { return has(d, n) }) {
+			marked = d
+		}
+	}
+	switch {
+	case marked != "":
+		return marked
+	case own == home || own == filepath.Dir(own):
+		return ""
+	}
+	return own
+}
+
+// Here says whether a project is the repository around the current folder.
+func Here(project string) bool {
+	d, err := os.Getwd()
+	if err == nil {
+		d, err = filepath.EvalSymlinks(d)
+	}
+	for ; err == nil; d = filepath.Dir(d) {
+		if _, e := os.Lstat(filepath.Join(d, ".git")); e == nil {
+			return d == project
+		}
+		if d == filepath.Dir(d) {
+			break
+		}
+	}
+	return false
 }
 
 // find gives the command that starts the server.

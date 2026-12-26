@@ -429,7 +429,7 @@ func (a *App) searchLine() string {
 	if a.skipped > 0 {
 		s += fmt.Sprintf(". %s not searched", plural(a.skipped, "file", "files"))
 	}
-	if !a.cfg.full {
+	if !a.cfg.full && !a.reading() {
 		s += ". Full-file view searches more"
 	}
 	for _, f := range a.doc.files {

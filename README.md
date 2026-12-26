@@ -41,8 +41,8 @@ To read a file as it is now, inside or outside a repository:
     zm ./review                  # a file called review, because zm review shows pull requests
 
 This shows no changes. `b` lists the files of the folder, `v` switches between the page and
-its text, and `r` reads the file again. Keys for changes, commits and names in code say
-that they do not work there.
+its text, and `r` reads the file again. Keys for changes and commits say that they do not
+work there. Following names works as in a diff.
 
 Press `?` for all keys. The main ones:
 
@@ -71,7 +71,10 @@ Press `?` for all keys. The main ones:
 
 Following names needs a language server: `gopls` for Go, `vtsls` for TypeScript and
 JavaScript, `basedpyright` for Python, or `rust-analyzer` for Rust. A pull request
-from a fork asks first, because a server may run code from the files it reads.
+from a fork asks first, because a server may run code from the files it reads. `zm PATH`
+asks once for each project, except for the repository you are in. The project is the
+repository around the file, or the nearest folder with a file such as `go.mod` or
+`package.json`, or else the file's own folder.
 
 On the conflict screen:
 

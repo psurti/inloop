@@ -19,11 +19,13 @@ import (
 
 // Navigation follows names through the code: to where they are defined, and to
 // where they are used. Language servers know the answers. They read files, so
-// a pull request or a commit gets a temporary worktree of its own.
+// a pull request or a commit gets a temporary worktree of its own. A file that
+// was opened by its path is read where it is, with the project around it.
 
 // site is a folder with one version of the files.
 type site struct {
 	commit string // "" for the user's own files
+	dir    string // the project of a file that was opened by its path, or ""
 	fork   bool   // the code comes from somebody without write access to the project
 	agreed bool   // the user lets a language server read it all the same
 
@@ -156,6 +158,9 @@ func (a *App) siteOf(d *document) *site {
 	if d.site != nil {
 		return d.site
 	}
+	if a.reading() {
+		return a.projectOf(d)
+	}
 	id := ""
 	switch {
 	case d.commit != nil:
@@ -178,6 +183,9 @@ func (a *App) siteOf(d *document) *site {
 // folder gives the files of a site, and checks them out the first time. It can
 // take a while, so only background tasks call it.
 func (a *App) folder(s *site, say func(string)) (string, error) {
+	if s.dir != "" {
+		return s.dir, nil
+	}
 	if s.commit == "" {
 		return a.repo.Top, nil
 	}
@@ -325,9 +333,18 @@ func (a *App) look(k lsp.Kind) {
 		return
 	}
 	s := a.siteOf(a.doc)
+	if s == nil {
+		a.msg = "This file is in no project, and " + server.Name + " would read your whole home folder"
+		return
+	}
 	q := query{k: k, name: text[from:to], line: line - 1, off: off, text: text, server: server, site: s, path: f.Path, abs: f.abs, shown: f.text}
 	if s.fork && !s.agreed {
 		a.ask = &prompt{text: "This pull request comes from a fork. " + server.Name + " may run code from it. Enter starts it, Esc cancels",
+			yes: func() { s.agreed = true; a.start(q) }}
+		return
+	}
+	if s.dir != "" && !s.agreed && !lsp.Here(s.dir) { // plain zm does not ask there either
+		a.ask = &prompt{text: "Start " + server.Name + "? Enter: yes, Esc: no. It may run code from " + homely(s.dir),
 			yes: func() { s.agreed = true; a.start(q) }}
 		return
 	}
@@ -446,7 +463,7 @@ func (a *App) showFound(q query, dir, path string, got *lsp.Found) {
 			marks[int32(s.Line)] = append(marks[int32(s.Line)], [2]int{s.From, s.To})
 		}
 		f := codeFile(dir, p, doc.Marked(got.Texts[p], lines))
-		f.found, f.first = marks, lines[0]
+		f.found, f.first, f.read = marks, lines[0], a.reading()
 		d.files = append(d.files, f)
 	}
 	// The file that the question came from is first, and code from elsewhere last.
@@ -497,7 +514,7 @@ func (a *App) origin() *document {
 // live gives the version of a document that is in use now.
 func (a *App) live(d *document) *document {
 	switch {
-	case d == a.doc || d.still:
+	case d == a.doc || d.still || a.reading():
 		return d
 	case d.commit != nil:
 		return commitDoc(d.commit) // its text was dropped
@@ -513,6 +530,14 @@ func (a *App) live(d *document) *document {
 // file alone.
 func (a *App) jump(s *site, dir string, to lsp.Spot, text string) {
 	g := &goal{line: to.Line + 1, side: 1, off: to.From, row: a.body() / 3}
+	if a.reading() {
+		if a.doc.list || a.doc.files[0].abs != to.Path {
+			a.enterDoc(&document{title: "File", site: s, files: []*file{foundFile(to.Path, text)}})
+		}
+		a.goal = g
+		a.reach()
+		return
+	}
 	if d := a.live(a.origin()); a.siteOf(d) == s {
 		p := inside(dir, to.Path)
 		for i := len(d.files) - 1; i >= 0 && p != ""; i-- { // an unstaged version comes after the staged one
@@ -535,6 +560,10 @@ func (a *App) jump(s *site, dir string, to lsp.Spot, text string) {
 
 func (a *App) enterDoc(d *document) {
 	if a.doc != d {
+		if a.reading() { // a file that is still being read must not replace it
+			a.newAsk()
+			a.opening = false
+		}
 		a.tracing = true
 		a.open(d)
 		a.tracing = false
@@ -560,9 +589,13 @@ func (a *App) openSpot() {
 	off, _ := u.at(a.col)
 	s := lsp.Spot{Path: f.abs, Line: int(r.b), From: off}
 	site, text := a.doc.site, f.text.Buf
-	dir := a.repo.Top
-	if site.tree != nil { // it is complete, or there would be no list
+	dir := site.dir
+	switch {
+	case dir != "": // of a file that was opened by its path
+	case site.tree != nil: // it is complete, or there would be no list
 		dir = site.tree.Dir
+	default:
+		dir = a.repo.Top
 	}
 	a.visit()
 	a.jump(site, dir, s, text)
@@ -693,16 +726,19 @@ func (a *App) reread() bool {
 	}
 	n := *d
 	n.files = []*file{{File: f.File, abs: f.abs, text: doc.Plain(string(b)), loaded: true}}
-	a.swap(&swap{old: d, next: &n, left: func() {}, install: func() {
-		for _, l := range [][]stop{a.back, a.ahead} {
-			for i := range l {
-				if l[i].doc == d {
-					l[i].doc = &n
-				}
+	a.swap(&swap{old: d, next: &n, left: func() {}, install: func() { a.replaceStops(d, &n) }}, 0)
+	return true
+}
+
+// replaceStops makes the way back lead to the new version of a document.
+func (a *App) replaceStops(old, next *document) {
+	for _, l := range [][]stop{a.back, a.ahead} {
+		for i := range l {
+			if l[i].doc == old {
+				l[i].doc = next
 			}
 		}
-	}}, 0)
-	return true
+	}
 }
 
 // dropTrees removes the worktrees, and says which ones hold the user's work.

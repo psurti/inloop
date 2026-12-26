@@ -32,7 +32,7 @@ type document struct {
 	// For code that was opened by following a name.
 	still bool      // the text is complete, and cannot be loaded again
 	list  bool      // these are places to choose from, and not one file
-	site  *site     // where the files are
+	site  *site     // where the files are. Also for a file in a project that was opened by its path
 	home  *document // the diff from which the reader came
 }
 
@@ -282,7 +282,6 @@ func (d *document) forget() {
 	for i, f := range d.files {
 		n := newFile(f.File)
 		n.collapsed = f.collapsed || n.collapsed
-		n.abs, n.read = f.abs, f.read
 		d.files[i] = n
 	}
 }
@@ -337,7 +336,7 @@ func (a *App) background(fn func()) {
 
 // open shows a document from its start.
 func (a *App) open(d *document) {
-	if a.doc != nil && a.doc.still && a.doc != d && !a.tracing { // only the trail leads back to it
+	if a.doc != nil && (a.doc.still || a.doc.site != nil) && a.doc != d && !a.tracing { // only the trail leads back to it
 		a.visit()
 	}
 	switch {
@@ -345,6 +344,10 @@ func (a *App) open(d *document) {
 	case a.doc == a.cmpDoc:
 		a.keepCompare()
 	case a.doc.still:
+	case a.reading(): // Backspace can lead back to it. Answers on their way will be dropped
+		for _, f := range a.doc.files {
+			f.queued, f.md.parsed.reading = false, [2]bool{}
+		}
 	default:
 		a.doc.forget()
 	}
@@ -404,7 +407,11 @@ const (
 
 func (a *App) config() config {
 	w := a.mainW() - 1 // the scrollbar
-	c := config{full: a.cfg.full, split: !a.unified && a.W >= 100, page: w, wide: a.W >= 100, cell: a.cell}
+	full := a.cfg.full
+	if a.reading() { // whole files, but only the places in a list
+		full = !a.doc.list
+	}
+	c := config{full: full, split: !a.unified && a.W >= 100, page: w, wide: a.W >= 100, cell: a.cell}
 	if c.split {
 		c.cols = (w-1)/2 - gutter
 	} else {
@@ -775,7 +782,8 @@ func (f *file) take(g git.Loaded) {
 
 // Ready is true when nothing is left to load or colour.
 func (a *App) Ready() bool {
-	if !a.started || a.refreshing || a.opening || a.seeking != "" || a.busy != "" || a.mg != nil && a.mg.colouring(a.engine) {
+	seeking := a.seeking != "" && a.late == nil // an answer can wait for the end of a search
+	if !a.started || a.refreshing || a.opening || seeking || a.busy != "" || a.mg != nil && a.mg.colouring(a.engine) {
 		return false
 	}
 	for i, f := range a.doc.files {

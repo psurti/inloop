@@ -5,8 +5,10 @@ import (
 	"path/filepath"
 	"slices"
 
+	"zm/internal/doc"
 	"zm/internal/files"
 	"zm/internal/git"
+	"zm/internal/lsp"
 )
 
 // Reading shows files by their path, without a repository: a.repo is nil. The
@@ -17,7 +19,6 @@ const tabFiles = 0
 const (
 	notCompared = "This file is not compared with anything"
 	noRepo      = "Changes and commits are shown by zm without a path"
-	noNames     = "Names cannot be followed in a file opened by its path"
 	chooseFile  = "Choose a file, and press Enter"
 )
 
@@ -96,6 +97,38 @@ func (a *App) openPath(path string) {
 			}
 		})
 	})
+}
+
+// foundFile is a file that a language server has led to, with its text.
+func foundFile(path, text string) *file {
+	p := homely(path)
+	n := int64(len(text))
+	f := newFile(&doc.File{Path: p, OldPath: p, Versions: []doc.Version{{Name: "new", Mode: "100644", Size: n}}})
+	f.abs, f.read, f.wanted, f.collapsed = path, true, true, false
+	f.text, f.loaded = doc.Plain(text), true
+	return f
+}
+
+// projectOf gives the project around an open file, or nil if there is none.
+func (a *App) projectOf(d *document) *site {
+	f := d.files[0]
+	server, err := lsp.For(f.Path)
+	if err != nil {
+		return nil
+	}
+	dir := server.Project(f.abs)
+	if dir == "" {
+		return nil
+	}
+	s := a.sites[dir]
+	if s == nil {
+		s = &site{dir: dir}
+		if a.sites == nil {
+			a.sites = map[string]*site{}
+		}
+		a.sites[dir] = s
+	}
+	return s
 }
 
 // readPath reads a file. A large one is only described, unless it is wanted.
@@ -179,6 +212,9 @@ func (a *App) list(dir, on string, then func(names []string)) {
 // counts before it has been read.
 func (a *App) openIn(dir string) string {
 	p := ""
+	if a.doc.list {
+		return ""
+	}
 	if !a.none() {
 		p = a.doc.files[0].abs
 	} else if t := a.hooks.Read; !t.Dir {
@@ -331,6 +367,9 @@ func (a *App) editor() string {
 // stays as it was.
 func (a *App) refreshPath() {
 	d, s := a.doc, a.shelf
+	for _, s := range a.sites { // their servers know the files as they were
+		s.servers.Close()
+	}
 	if a.none() && !a.hooks.Read.Dir && !a.opening { // it could not be read before
 		a.refreshing, a.msg = false, ""
 		a.openPath(a.hooks.Read.Path)
@@ -338,7 +377,7 @@ func (a *App) refreshPath() {
 	}
 	var old *file
 	path, wanted, open := "", false, a.openIn(s.dir)
-	if !a.none() {
+	if !a.none() && !d.list {
 		old = d.files[0]
 		path, wanted = old.abs, old.wanted || old.hasText()
 		old.wanted = wanted // it may have grown
@@ -375,8 +414,8 @@ func (a *App) refreshPath() {
 				a.refreshed("Refreshed")
 				return
 			}
-			next := &document{title: d.title, files: []*file{f}}
-			a.swap(&swap{old: d, next: next, install: func() {}, left: func() {}}, 0)
+			next := &document{title: d.title, site: d.site, files: []*file{f}}
+			a.swap(&swap{old: d, next: next, install: func() { a.replaceStops(d, next) }, left: func() {}}, 0)
 		})
 	})
 }
@@ -424,6 +463,10 @@ func (a *App) readingHelp(move []help) []help {
 		{"Enter", "collapse or expand the file"},
 		{"Left  Right, Ctrl+B Ctrl+F", "along the line"}, {"Esc b  Esc f, Option+arrows", "previous, next word"},
 		{"Ctrl+A  Ctrl+E", "start, end of the line"}, {"w  W", "next, previous name in the code"},
+		{"d  Backspace", "definition of the name; back"},
+		{",  .", "callers, callees of the name"}, {"u  i", "its usages, implementations; Enter opens one"},
+		{"n  p", "in such a list: next, previous place; e shows more"},
+		{"Ctrl+C", "the same with d r i < > , and / forward"},
 		{"o  Esc Enter", "open in your editor, at the cursor"},
 		{"m, or drag", "start selecting lines"}, {"y  Esc w", "copy the selected lines"}, {"Y", "copy the full path"},
 	}
@@ -438,7 +481,12 @@ func (a *App) readingKey(k string) bool {
 	switch k {
 	case "2", "3", "R":
 		a.msg = noRepo
-	case "f", "n", "p":
+	case "n", "p":
+		if a.doc.list { // between its places
+			return false
+		}
+		a.msg = notCompared
+	case "f":
 		a.msg = notCompared
 	case "s":
 		a.msg = notCompared
@@ -447,8 +495,6 @@ func (a *App) readingKey(k string) bool {
 				a.msg = otherVersion
 			}
 		}
-	case "ctrl+c", "d", "u", "i", ",", ".", "backspace":
-		a.msg = noNames
 	default:
 		return false
 	}

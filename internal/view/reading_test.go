@@ -114,14 +114,13 @@ func TestReadingKeys(t *testing.T) {
 	d := readAt(t, shelfOf(t, "a.go")+"/a.go", 120, 24)
 	for k, want := range map[string]string{
 		"2": noRepo, "3": noRepo, "R": noRepo, "f": notCompared, "n": notCompared, "p": notCompared, "s": notCompared,
-		"d": noNames, "u": noNames, "i": noNames, ",": noNames, ".": noNames, "ctrl+c": noNames, "backspace": noNames,
 	} {
 		d.press(k)
 		d.says(want)
 	}
 	d.press("?")
 	for range 3 {
-		d.hasNot("Compare", "History", "conflict", "commit", "definition")
+		d.hasNot("Compare", "History", "conflict", "commit")
 		d.press("pgdown")
 	}
 	d.press("q")
@@ -508,10 +507,14 @@ func TestReadInRepository(t *testing.T) {
 }
 
 func TestReadingNeverMeetsGit(t *testing.T) {
-	dir := shelfOf(t, "c.go", "sub/d.md", "sub/e.txt", ".hid/f.md")
+	testrepo.Gopls(t)
+	dir := shelfOf(t, "sub/d.md", "sub/e.txt", ".hid/f.md")
 	r := rand.New(rand.NewSource(5))
 	put(t, dir+"/README.md", markup(r))
 	put(t, dir+"/b.txt", numbered(200))
+	put(t, dir+"/lib.go", lib)
+	put(t, dir+"/main.go", mainGo("func Old() { Load() }", ""))
+	followed := 0
 	keys := strings.Fields("ctrl+n ctrl+p ctrl+v pgup home end n p ] [ enter enter enter c e E f s b { } 1 2 3 R tab tab t m y Y left right right esc f esc b ctrl+a ctrl+e x esc ctrl+g / ctrl+s ctrl+r n i ? r o down down up v v w W d u , . backspace ctrl+c")
 	bad := []string{"History", "Changes  ", "commit ", "Uncommitted", "onflict", "Compare", "pull request", "Changed lines", "Full files", "Diff"}
 	steps := 5000
@@ -554,6 +557,29 @@ func TestReadingNeverMeetsGit(t *testing.T) {
 		default:
 			d.Key(keys[r.Intn(len(keys))])
 		}
+		if r.Intn(25) == 0 { // to a name, and along it
+			for d.help || d.searching || d.ask != nil {
+				d.Key("ctrl+g")
+			}
+			if r.Intn(2) == 0 {
+				d.openPath(dir + "/lib.go")
+				d.settle()
+			}
+			if d.sideFocus {
+				d.Key("tab")
+			}
+			if !d.none() {
+				d.toName(r)
+				d.Key([]string{"d", "u", "i", ",", "."}[r.Intn(5)])
+				d.Key("enter")
+			}
+			if r.Intn(3) > 0 {
+				d.settle()
+			}
+			if d.doc.site != nil {
+				followed++
+			}
+		}
 		d.Quit, d.Edit = false, nil
 		s := d.Frame().Dump()
 		if d.tab != tabFiles {
@@ -569,6 +595,9 @@ func TestReadingNeverMeetsGit(t *testing.T) {
 		}
 	}
 	d.settle()
+	if followed == 0 {
+		t.Error("no name led anywhere")
+	}
 	if contents() != before {
 		t.Error("a key wrote a file")
 	}

@@ -15,6 +15,7 @@ type file struct {
 	*doc.File
 	text     *doc.Text
 	facts    []string // rows shown under the header
+	abs      string   // the full path, for code that was opened by following a name
 	problem  string   // why there is no text to show
 	message  bool     // this is the commit's own text, not a file
 	meta     int      // rows of a message that describe the commit
@@ -28,6 +29,9 @@ type file struct {
 	wanted                    bool // the user asked for a large file
 	opened                    bool // expanded by a search that may be cancelled
 	expand                    map[int32][2]int32
+	visits                    []int32            // unchanged units that a name led to, in order
+	found                     map[int32][][2]int // parts of lines that a list is about
+	first                     int                // the first of those lines
 	shade                     map[int32][4]uint32
 	colours                   [2]*[2]colour.Spans // one for each engine
 	colouring                 [2]bool
@@ -262,12 +266,23 @@ func (f *file) layout(c config) *fileLayout {
 		add(vrow{unit: from, a: lo, b: hi, h: 1, kind: kGap})
 		code(hi, to)
 	}
-	at := int32(0)
+	at, vs := int32(0), f.visits
+	visit := func(before int32) {
+		for ; len(vs) > 0 && vs[0] < before; vs = vs[1:] {
+			if vs[0] >= at {
+				gap(at, vs[0])
+				code(vs[0], vs[0]+1)
+				at = vs[0] + 1
+			}
+		}
+	}
 	for i := range t.Starts {
+		visit(t.Starts[i])
 		gap(at, t.Starts[i])
 		code(t.Starts[i], t.Ends[i])
 		at = t.Ends[i]
 	}
+	visit(end)
 	gap(at, end)
 	return L
 }

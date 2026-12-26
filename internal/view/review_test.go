@@ -32,6 +32,7 @@ func beginReview(t testing.TB, dir string, w, h int) *driver {
 		Copy:    func(s string) error { d.clip = s; return nil },
 		Helper:  page.NewHelper(context.Background()),
 		Support: support(t),
+		Trees:   filepath.Join(support(t), "trees"),
 		Review:  c,
 	})
 	t.Cleanup(func() { d.Close(); close(d.paint) })

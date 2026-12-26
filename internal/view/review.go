@@ -52,12 +52,14 @@ func (a *App) overNet(fn func()) {
 }
 
 // Close ends the use of the network. It waits a little, so that git can remove
-// what it has only half received.
-func (a *App) Close() {
+// what it has only half received, and removes the temporary worktrees. It
+// gives notes for the user.
+func (a *App) Close() []string {
 	a.hangUp()
 	for end := time.Now().Add(2 * time.Second); a.online.Load() > 0 && time.Now().Before(end); {
 		time.Sleep(5 * time.Millisecond)
 	}
+	return a.dropTrees()
 }
 
 // newAsk starts to open something. It replaces whatever was still on its way.
@@ -302,6 +304,7 @@ func (a *App) openPull(p github.Pull) {
 			d := pullDoc(p, c)
 			a.cmp, a.cmpDoc, a.fresh = c, d, nil
 			a.open(d)
+			a.back, a.ahead = nil, nil // they lead through another pull request
 			// The list may have been read again since the fetch began.
 			a.behind = !slices.Contains(a.pulls, p)
 			if a.behind && !a.pulling {

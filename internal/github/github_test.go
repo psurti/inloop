@@ -32,17 +32,17 @@ func TestList(t *testing.T) {
 	}
 	id := h.Git("rev-parse", "main")
 	p, gone := h.Pull(7, "A title", id), h.Pull(6, "By nobody", id)
-	p["isDraft"], gone["author"] = true, nil
+	p["isDraft"], p["isCrossRepository"], gone["author"] = true, true, nil
 	h.List(p, gone)
 	ps, more, err := c.List(ctx)
 	if err != nil || more || len(ps) != 2 {
 		t.Fatalf("%v %v %v", ps, more, err)
 	}
-	want := Pull{7, "A title", "octocat", "What it does\nand why", "https://github.com/acme/app/pull/7", "main", "topic-7", id, id, true, time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)}
+	want := Pull{7, "A title", "octocat", "What it does\nand why", "https://github.com/acme/app/pull/7", "main", "topic-7", id, id, true, true, time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)}
 	if ps[0] != want {
 		t.Errorf("%+v", ps[0])
 	}
-	if ps[1].Author != "ghost" || ps[1].Draft {
+	if ps[1].Author != "ghost" || ps[1].Draft || ps[1].Fork {
 		t.Errorf("%+v", ps[1])
 	}
 	if s := ps[0].Project(); s != "github.com/acme/app" {

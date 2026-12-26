@@ -38,7 +38,9 @@ usage: zm                                      uncommitted changes and history
   zm -r main...feature      what feature changed since it left main
 
 zm review needs GitHub's command gh, and fetches the commits of each pull request
-that you open. It creates no branch, and sends nothing to GitHub.
+that you open. It creates no branch, and sends nothing to GitHub. To follow names
+through the code, or to open a file in the editor, it checks out the pull request in a
+temporary worktree, and removes that when it ends.
 
 Press ? inside zm for its keys. Set NO_COLOR=1 to turn colour off.
 `
@@ -140,10 +142,15 @@ func run() int {
 		SaveEngine: saveEngine,
 		Helper:     page.NewHelper(ctx),
 		Support:    support(),
+		Trees:      trees(),
 		Compare:    cmp,
 		Review:     hub,
 	})
-	defer a.Close()
+	defer func() {
+		for _, s := range a.Close() {
+			fmt.Fprintln(os.Stderr, "zm:", doc.Clean(s))
+		}
+	}()
 	sig, err := term.Run(a, wake)
 	if err != nil {
 		return fail(err)
@@ -177,6 +184,16 @@ func support() string {
 		return ""
 	}
 	return filepath.Join(d, "zm")
+}
+
+// trees is the folder for temporary worktrees. Backups and searches of the
+// computer leave it out.
+func trees() string {
+	d, err := os.UserCacheDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(d, "zm", "worktrees")
 }
 
 func loadEngine() colour.Engine {

@@ -3,6 +3,7 @@ package view
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"zm/internal/doc"
@@ -104,8 +105,8 @@ func (a *App) openFile() {
 		a.msg = "Move to a file first"
 		return
 	}
-	path := a.repo.Working(f.Path)
-	line := 0 // counted from 1 in the new text; 0 if not known
+	d, abs, name := a.doc, f.abs, f.Path // the loop may change the file while the task runs
+	line := 0                            // counted from 1 in the new text; 0 if not known
 	t := f.text
 	if f.hasText() && (r.kind == kCode || r.kind == kPage) {
 		for u := a.mark().unit; u < int32(len(t.Units)); u++ { // a removed line: the next one
@@ -122,12 +123,34 @@ func (a *App) openFile() {
 	if before != "" {
 		text = t.Line(r.b)
 	}
-	past := a.doc.commit != nil || a.doc.compare != nil && a.doc.compare.Commit != ""
-	a.background(func() {
+	// A pull request opens in its own worktree. Older commits open the working
+	// file, where the user can go on.
+	own := d.pull != nil || d.still
+	past := !own && (d.commit != nil || d.compare != nil && d.compare.Commit != "")
+	folder := func() (string, error) { return a.repo.Top, nil }
+	run := a.background
+	show := func(fn func()) { a.post(fn) }
+	if own {
+		s := a.siteOf(d)
+		_, n, say := a.seek("Opening " + f.Path)
+		folder = func() (string, error) { return a.folder(s, say) }
+		run = a.overNet
+		show = func(fn func()) { a.found(n, fn) }
+	}
+	run(func() {
+		dir, gone := folder()
+		path := abs
+		if path == "" {
+			path = filepath.Join(dir, filepath.FromSlash(name))
+		}
 		moved, err := false, error(nil)
 		line, col := line, ""
 		info, e := os.Stat(path)
 		switch {
+		case gone != nil:
+			err = gone
+		case e != nil && own:
+			err = errors.New("this version does not have the file")
 		case e != nil:
 			err = errors.New("the file is not in the working folder")
 		case info.IsDir():
@@ -147,7 +170,7 @@ func (a *App) openFile() {
 		if err == nil {
 			editor = a.repo.Editor()
 		}
-		a.post(func() {
+		show(func() {
 			if err != nil {
 				a.msg = "Cannot open " + f.Path + ": " + err.Error()
 				return

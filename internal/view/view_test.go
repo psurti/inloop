@@ -20,6 +20,7 @@ import (
 
 func TestMain(m *testing.M) {
 	page.Child()
+	testrepo.Child()
 	// In a program with the race detector, each hidden copy sleeps a second at its end.
 	os.Setenv("GORACE", "atexit_sleep_ms=0 "+os.Getenv("GORACE"))
 	if race { // more only makes the detector's own work slower
@@ -75,9 +76,10 @@ func begin(t testing.TB, dir string, w, h int, words ...string) *driver {
 		SaveEngine: func(e colour.Engine) { d.saved = append(d.saved, e) },
 		Helper:     page.NewHelper(context.Background()),
 		Support:    support(t),
+		Trees:      filepath.Join(support(t), "trees"),
 		Compare:    c,
 	})
-	t.Cleanup(func() { close(d.paint) }) // ends the goroutines that colour, which hold much memory
+	t.Cleanup(func() { d.Close(); close(d.paint) }) // ends the goroutines that colour, which hold much memory
 	d.Resize(w, h)
 	d.Start()
 	return d
@@ -737,7 +739,26 @@ func markup(r *rand.Rand) string {
 	return b.String()
 }
 
+// toName moves to a random name in Go code, if there is one.
+func (d *driver) toName(r *rand.Rand) {
+	d.settle()
+	if d.none() {
+		return
+	}
+	d.side = 1
+	for y, n := r.Intn(d.total()), 0; n < d.total(); y, n = (y+1)%d.total(), n+1 {
+		d.moveTo(y)
+		if f, v, _ := d.row(y); strings.HasSuffix(f.Path, ".go") && d.newLine(f, v, 1) > 0 {
+			d.Key("ctrl+a")
+			if s := d.rest(); s != "" && isWord(s[0]) && s[0] < 0x80 {
+				return
+			}
+		}
+	}
+}
+
 func anything(t *testing.T, seed int64) {
+	testrepo.Gopls(t)
 	g := testrepo.New(t)
 	r := rand.New(rand.NewSource(seed))
 	text := func() string {
@@ -780,8 +801,8 @@ func anything(t *testing.T, seed int64) {
 	if seed%2 == 1 {
 		d.SetCell(page.Cell{W: 18, H: 34})
 	}
-	keys := strings.Fields("ctrl+n ctrl+p ctrl+v pgup home end n p ] [ enter c e E f s b { } 1 2 tab t m y Y left right right esc f esc b alt+f alt+left ctrl+a ctrl+e ctrl+e x x esc ctrl+g / ctrl+s ctrl+r n i f ? r o 1 enter down down up v v v v s 3 3")
-	kept, edges, seen := 0, 0, 0
+	keys := strings.Fields("ctrl+n ctrl+p ctrl+v pgup home end n p ] [ enter c e E f s b { } 1 2 tab t m y Y left right right esc f esc b alt+f alt+left ctrl+a ctrl+e ctrl+e x x esc ctrl+g / ctrl+s ctrl+r n i f ? r o 1 enter down down up v v v v s 3 3 w w W d u , . backspace")
+	kept, edges, seen, trail := 0, 0, 0, 0
 	steps := 6000
 	if race {
 		steps = 2500 // slow with the detector. "make test" does them all
@@ -809,7 +830,22 @@ func anything(t *testing.T, seed int64) {
 		}
 		row, view, before := d.cur-d.top, false, d.doc
 		searching := d.searching
-		switch r.Intn(12) {
+		switch r.Intn(13) {
+		case 12:
+			if d.Key("ctrl+g"); r.Intn(3) > 0 { // to a name
+				if d.sideFocus {
+					d.Key("tab")
+				}
+				d.toName(r)
+			}
+			d.Key("ctrl+c")
+			d.Key([]string{"d", "r", "r", "<", ">", ",", ",", "/", "n", "esc"}[r.Intn(10)])
+			if r.Intn(3) > 0 { // otherwise the next key often comes before the answer
+				d.until("an answer", func() bool { return d.seeking == "" || d.searching })
+			}
+			if d.doc.still {
+				trail++
+			}
 		case 0:
 			d.Resize([]int{39, 60, 99, 100, 120, 150, 200}[r.Intn(7)], d.H)
 			view = true
@@ -821,7 +857,7 @@ func anything(t *testing.T, seed int64) {
 			// One task at a time, because the first may lead to an edge, and the
 			// next away from it.
 			for n := d.waiting(); n > 0; n-- {
-				row, before, searching := d.cur-d.top, d.doc, d.searching
+				row, before, searching := d.cur-d.top, d.doc, d.searching || d.seeking != "" || d.goal != nil
 				d.runOne()
 				if !searching {
 					check(row, before)
@@ -858,7 +894,10 @@ func anything(t *testing.T, seed int64) {
 	if seen < steps/50 {
 		t.Errorf("only %d steps showed the cursor", seen)
 	}
-	t.Log(kept, "changes of view kept the row,", edges, "were next to an edge")
+	if trail == 0 {
+		t.Error("no name led anywhere")
+	}
+	t.Log(kept, "changes of view kept the row,", edges, "were next to an edge. Names led away", trail, "times")
 }
 
 func TestThemeIn256Colours(t *testing.T) {

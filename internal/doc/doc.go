@@ -368,6 +368,17 @@ func Added(s string) *Text {
 	return t
 }
 
+// Marked is Plain with some lines, counted from 0, that stand out as changes do.
+func Marked(s string, lines []int) *Text {
+	t := Plain(s)
+	for _, l := range lines {
+		t.Units[l].Change = true
+	}
+	t.count = [2][]int32{}
+	t.finish()
+	return t
+}
+
 // WithConflicts makes the text of a conflicted working file, and finds the
 // sections that git marked.
 func WithConflicts(s string, marker int) *Text {

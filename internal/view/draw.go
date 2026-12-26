@@ -110,10 +110,15 @@ func (a *App) drawBottom(f *Frame) {
 		msg, st.FG = a.ask.text, fgWarn
 	case a.esc:
 		msg = "Esc-  waiting for a second key"
+	case a.prefix:
+		f.text(1, y, a.W, prefixHelp, st)
+		return
 	case a.busy != "":
 		msg = a.busy
 	case a.msg != "":
 		msg = a.msg
+	case a.seeking != "":
+		msg = a.seeking
 	case a.opening:
 		if msg = "Opening the commit"; a.getting != 0 {
 			msg = fmt.Sprintf("Fetching pull request #%d", a.getting)
@@ -400,7 +405,7 @@ func (a *App) drawUnified(f *Frame, x, y, w int, d *file, r *vrow, in int, c loo
 func back(d *file, r *vrow, side int, c look) (Style, string) {
 	st, sign := Style{FG: fgText, BG: bgMain}, " "
 	cur := uint32(bgCur)
-	if r.change {
+	if r.change && d.found == nil {
 		switch {
 		case d.text.Sections != nil:
 			switch d.text.Sections[r.unit] {
@@ -559,6 +564,11 @@ func (a *App) drawCode(f *Frame, x, y, cols int, d *file, r *vrow, l int32, side
 		}
 		if uint32(off) >= s0 && uint32(off) < s1 && st.BG != bgPick {
 			st.BG, st.Mark = hi, Differs
+		}
+		for _, p := range d.found[l] {
+			if off >= p[0] && off < p[1] && st.BG != bgPick {
+				st.BG, st.Mark = bgMatch, Match
+			}
 		}
 		for m < len(ms) && off >= ms[m][1] {
 			m++
@@ -782,6 +792,9 @@ func (a *App) helpLines() []help {
 		{"Left  Right, Ctrl+B Ctrl+F", "along the line, or side of two pages"}, {"Esc b  Esc f, Option+arrows", "previous, next word"},
 		{"Ctrl+A  Ctrl+E", "start, end of the line"}, {"x", "old or new side"},
 		{"o  Esc Enter", "open in your editor, at the cursor"},
+		{"w  W", "next, previous name in the code"}, {"d  Backspace", "definition of the name; back"},
+		{",  .", "callers, callees of the name"}, {"u  i", "its usages, implementations; Enter opens one"},
+		{"Ctrl+C", "the same with d r i < > , and / forward"},
 		{"m, or drag", "start selecting lines"}, {"y  Esc w", "copy the selected lines"},
 		{"Y", "copy the path or commit identifier"},
 	}...), both...)

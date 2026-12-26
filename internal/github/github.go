@@ -34,6 +34,7 @@ type Pull struct {
 	Base, Head     string // branches: where it goes, and where it comes from
 	BaseID, HeadID string
 	Draft          bool
+	Fork           bool // the head is in another repository
 	Created        time.Time
 }
 
@@ -79,7 +80,7 @@ func (c *Client) gh(ctx context.Context, args ...string) ([]byte, error) {
 	return nil, errors.New(m)
 }
 
-const fields = "number,title,author,body,url,baseRefName,headRefName,baseRefOid,headRefOid,isDraft,createdAt"
+const fields = "number,title,author,body,url,baseRefName,headRefName,baseRefOid,headRefOid,isDraft,createdAt,isCrossRepository"
 
 type answer struct {
 	Number int
@@ -91,6 +92,7 @@ type answer struct {
 	BaseRefName, HeadRefName string
 	BaseRefOid, HeadRefOid   string
 	IsDraft                  bool
+	IsCrossRepository        bool
 	CreatedAt                time.Time
 	State                    string
 }
@@ -102,7 +104,7 @@ func (a *answer) pull() (p Pull, err error) {
 		}
 	}
 	p = Pull{Number: a.Number, Title: a.Title, Author: "ghost", Body: strings.ReplaceAll(a.Body, "\r\n", "\n"), URL: a.URL,
-		Base: a.BaseRefName, Head: a.HeadRefName, BaseID: a.BaseRefOid, HeadID: a.HeadRefOid, Draft: a.IsDraft, Created: a.CreatedAt}
+		Base: a.BaseRefName, Head: a.HeadRefName, BaseID: a.BaseRefOid, HeadID: a.HeadRefOid, Draft: a.IsDraft, Fork: a.IsCrossRepository, Created: a.CreatedAt}
 	if a.Author != nil && a.Author.Login != "" { // a deleted account has none
 		p.Author = a.Author.Login
 	}

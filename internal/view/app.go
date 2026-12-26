@@ -27,6 +27,12 @@ type document struct {
 	pull    *github.Pull    // the pull request that the comparison shows, or nil
 	files   []*file
 	empty   string // shown when there are no files
+
+	// For code that was opened by following a name.
+	still bool      // the text is complete, and cannot be loaded again
+	list  bool      // these are places to choose from, and not one file
+	site  *site     // where the files are
+	home  *document // the diff from which the reader came
 }
 
 // place is a line that survives any change of layout.
@@ -69,6 +75,7 @@ type Hooks struct {
 	SaveEngine func(colour.Engine)
 	Helper     *page.Helper    // reads Markdown and draws diagrams
 	Support    string          // folder for backups and unsaved decisions
+	Trees      string          // folder for temporary worktrees
 	Compare    *git.Comparison // what to show first, or nil
 	Review     *github.Client  // reads the pull requests to list, or nil
 }
@@ -113,6 +120,7 @@ type App struct {
 	history
 	comparing
 	reviewing
+	navigating
 
 	mg    *merging // the conflict screen, if it is open
 	busy  string   // what the conflict screen waits for
@@ -163,6 +171,7 @@ func (a *App) Start() {
 	if a.hub != nil {
 		a.startReview()
 	}
+	a.background(func() { a.repo.SweepTrees(a.hooks.Trees) })
 	a.background(func() {
 		s, err := a.repo.Changes()
 		var ds []*resolve.Draft
@@ -298,6 +307,7 @@ func (a *App) Run() {
 		if a.stale && a.doc == d { // opening another document sets its own place
 			a.relayout(p, row)
 		}
+		a.reach()
 	}
 	a.schedule()
 }
@@ -319,15 +329,21 @@ func (a *App) background(fn func()) {
 
 // open shows a document from its start.
 func (a *App) open(d *document) {
+	if a.doc != nil && a.doc.still && a.doc != d && !a.tracing { // only the trail leads back to it
+		a.visit()
+	}
 	switch {
 	case a.doc == d || a.doc == nil:
 	case a.doc == a.cmpDoc:
 		a.keepCompare()
+	case a.doc.still:
 	default:
 		a.doc.forget()
 	}
 	a.gen++
 	a.doc = d
+	a.goal = nil
+	a.stopSeek()
 	a.loading, a.painting = 0, 0
 	a.side, a.pick = 1, nil
 	a.lay = nil // it belongs to the document before
@@ -740,7 +756,7 @@ func (f *file) take(g git.Loaded) {
 
 // Ready is true when nothing is left to load or colour.
 func (a *App) Ready() bool {
-	if !a.started || a.refreshing || a.opening || a.busy != "" || a.mg != nil && a.mg.colouring(a.engine) {
+	if !a.started || a.refreshing || a.opening || a.seeking != "" || a.busy != "" || a.mg != nil && a.mg.colouring(a.engine) {
 		return false
 	}
 	for i, f := range a.doc.files {
@@ -791,6 +807,9 @@ func (a *App) refresh() {
 		return
 	}
 	a.refreshing = true
+	if s := a.sites[""]; s != nil { // its servers know the files as they were
+		s.servers.Close()
+	}
 	n := max(len(a.entries), logPage)
 	d, cmp := a.doc, a.cmp
 	moves := cmp != nil && a.hub == nil // readPulls takes care of a pull request
@@ -823,6 +842,7 @@ func (a *App) refresh() {
 			}
 			install()
 			switch {
+			case a.reread():
 			case !comparing || a.doc != d:
 				a.refreshed("Refreshed")
 			case cerr != nil:
@@ -931,6 +951,7 @@ func (a *App) swap(w *swap, tries int) {
 		n.collapsed, n.wanted = f.collapsed, f.wanted
 		if n.hasText() && f.hasText() && n.text.Buf == f.text.Buf {
 			n.text, n.expand, n.colours, n.shade = f.text, f.expand, f.colours, f.shade
+			n.visits = f.visits
 			n.sects = f.sects
 			n.md.parsed = f.md.parsed
 			n.md.parsed.reading, n.md.parsed.colouring = [2]bool{}, [2][2]bool{}

@@ -10,8 +10,9 @@ or full files, in One Dark colours. It also resolves merge
 conflicts, one file at a time, and shows the pull requests of a project on GitHub.
 
 Only resolving conflicts changes your files. Opening a pull request adds its commits
-to `.git`, without a branch or tag. zm never commits, continues or aborts, and sends
-nothing to GitHub.
+to `.git`, without a branch or tag. Following a name in it, or `o`, also checks out its
+files in a temporary worktree, which zm removes when it ends. zm never commits, continues
+or aborts, and sends nothing to GitHub.
 
 ## Use
 
@@ -48,8 +49,18 @@ Press `?` for all keys. The main ones:
 | `x` | Side by side: the old or the new side, for the cursor and for copying with `y` |
 | `/` or Ctrl+S | Search |
 | `o` | Open the file in the editor git uses, at the cursor in Vim and VS Code, and at the line in others |
+| `w` `W` | Next and previous name in the code |
+| `d` | Go to the definition of the name at the cursor |
+| Backspace | Back to where you were |
+| `,` `.` | List the functions that call it, or that it calls |
+| `u` `i` | List its usages, or go to its implementations. In a list, Enter opens the place |
+| Ctrl+C | The same in another form: `d` `r` `i` `<` `>`, `,` back, and `/` forward |
 | `r` | Refresh |
 | `R` | Resolve the conflicts of the current file |
+
+Following names needs a language server: `gopls` for Go, `vtsls` for TypeScript and
+JavaScript, `basedpyright` for Python, or `rust-analyzer` for Rust. A pull request
+from a fork asks first, because a server may run code from the files it reads.
 
 On the conflict screen:
 

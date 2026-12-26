@@ -12,7 +12,7 @@ const escWait = 2 * time.Second
 
 // Key handles one key, named as in "ctrl+n", "down", "enter", "esc" or "a".
 func (a *App) Key(k string) {
-	a.msg = ""
+	a.msg, a.goal = "", nil
 	if strings.HasPrefix(k, "alt+") {
 		k = "esc " + k[4:]
 	}
@@ -34,6 +34,11 @@ func (a *App) Key(k string) {
 			k = "esc"
 		}
 		a.searchKey(k)
+		return
+	}
+	if a.prefix {
+		a.prefix = false
+		a.navKey(k)
 		return
 	}
 	if a.esc && k != "esc" {
@@ -79,6 +84,10 @@ func (a *App) Key(k string) {
 		a.mergeKey(k)
 		return
 	}
+	if k == "ctrl+c" {
+		a.prefix = true
+		return
+	}
 	if a.sideFocus && a.sideKey(k) {
 		return
 	}
@@ -98,6 +107,9 @@ func (a *App) closeTop() bool {
 			return false
 		}
 		a.mg.pick = -1
+	case a.seeking != "":
+		a.stopSeek()
+		a.msg = "Stopped"
 	case a.pick != nil:
 		a.pick = nil
 	case a.sideOn && a.W < wide:
@@ -230,7 +242,15 @@ func (a *App) mainKey(k string) {
 	if a.cursorKey(k) {
 		return
 	}
+	if c := follows[k]; c != "" {
+		a.navKey(c)
+		return
+	}
 	switch k {
+	case "w":
+		a.nextName(1)
+	case "W":
+		a.nextName(-1)
 	case "ctrl+n", "down":
 		a.moveTo(a.cur + 1)
 	case "ctrl+p", "up":
@@ -305,7 +325,7 @@ func (a *App) nextChange(dir int) {
 		L := a.lay[fi]
 		y := a.cur - a.tops[fi]
 		first := func(i int) bool { // marks next to each other are one change
-			if i == 0 {
+			if i == 0 || a.doc.list {
 				return true
 			}
 			r, _ := L.at(int(L.marks[i]))
@@ -322,6 +342,7 @@ func (a *App) nextChange(dir int) {
 					a.top = min(max(0, to-a.body()/4), a.limit())
 				}
 				a.moveTo(to)
+				a.toFound()
 				return
 			}
 		}
@@ -329,7 +350,8 @@ func (a *App) nextChange(dir int) {
 	a.msg = map[int]string{1: "This is the last change", -1: "This is the first change"}[dir]
 }
 
-// enter collapses or expands a file, or shows more lines in a gap.
+// enter collapses or expands a file, shows more lines in a gap, or opens a
+// place from a list.
 func (a *App) enter() {
 	f, r, fi := a.row(a.cur)
 	if f.described && !a.searching {
@@ -340,6 +362,10 @@ func (a *App) enter() {
 	}
 	if r.kind == kGap {
 		a.expand(true)
+		return
+	}
+	if a.doc.list && r.kind == kCode && !a.covered() {
+		a.openSpot()
 		return
 	}
 	a.toggle(fi)
@@ -470,7 +496,7 @@ func (a *App) Mouse(x, y int, b string) {
 		a.dragging, a.selecting = false, false
 		return
 	}
-	a.msg = ""
+	a.msg, a.goal, a.prefix = "", nil, false
 	if a.dismiss() {
 		return
 	}

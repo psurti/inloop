@@ -70,6 +70,9 @@ func (a *App) drawTop(f *Frame) {
 	end := a.W - len(lab) - 2
 	x := f.text(1, 0, end, a.doc.title, stMuted)
 	f.text(x+2, 0, end, a.doc.subject(), stPanel)
+	if a.reading() {
+		return
+	}
 	f.text(a.W-len(lab)-1, 0, a.W, lab, Style{FG: bgMain, BG: fgAccent, Bold: true, Mark: Current})
 	if a.y0() == 2 {
 		a.drawOperation(f)
@@ -101,6 +104,11 @@ func (a *App) drawBottom(f *Frame) {
 			long, short, tiny = "q back  ? help  ] next conflicted file", "q back ? help ] next file", "q ? ]"
 		}
 	}
+	if a.reading() {
+		long = "q quit  ? help  b files  v page or text  / search  o editor  r read again"
+		short = "q quit ? help b files v page / find r again"
+		tiny = "q ? b v / r"
+	}
 	msg, st := "", stPanel
 	switch {
 	case a.searching:
@@ -120,7 +128,9 @@ func (a *App) drawBottom(f *Frame) {
 	case a.seeking != "":
 		msg = a.seeking
 	case a.opening:
-		if msg = "Opening the commit"; a.getting != 0 {
+		if msg = "Opening the commit"; a.reading() {
+			msg = "Opening " + a.shelf.opening
+		} else if a.getting != 0 {
 			msg = fmt.Sprintf("Fetching pull request #%d", a.getting)
 		} else if a.cmpAsked == a.asked && a.cmpDoc == nil && a.cmp != nil {
 			msg = "Reading the comparison"
@@ -613,16 +623,22 @@ func (a *App) drawSide(f *Frame) {
 			third = "3 PRs"
 		}
 	}
-	for i, name := range []string{"1 Changes", "2 History", third}[:len(at)-1] {
+	names := []string{"1 Changes", "2 History", third}
+	if a.reading() {
+		names = []string{"1 Files"}
+	}
+	for i, name := range names[:len(at)-1] {
 		st := stMuted
-		if a.tab == i+1 {
+		if a.tab == i+1 || a.reading() {
 			st = Style{FG: fgText, BG: bgSel, Bold: true, Mark: Current}
 		}
 		n := at[i+1] - at[i]
 		f.fill(at[i], y0, n, st)
 		f.text(at[i]+max(0, min(2, n-len(name)-1)), y0, at[i+1], name, st)
 	}
-	if a.tab == tabHistory {
+	if a.reading() {
+		a.drawShelf(f, y0+1, w-1)
+	} else if a.tab == tabHistory {
 		a.drawHistory(f, y0+1, w-1)
 	} else if a.inPulls() {
 		a.drawPulls(f, y0+1, w-1)
@@ -761,6 +777,9 @@ func (a *App) helpLines() []help {
 	move := []help{
 		{"Ctrl+N Ctrl+P, arrows", "down, up"}, {"Ctrl+V  Esc v, Page keys", "page down, up"},
 		{"Esc <  Esc >, Home End", "start, end"},
+	}
+	if a.reading() {
+		return a.readingHelp(move)
 	}
 	third := "the comparison of zm -r"
 	if a.hub != nil {

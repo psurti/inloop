@@ -1,6 +1,7 @@
 package view
 
 import (
+	"path/filepath"
 	"runtime"
 	"sort"
 	"sync"
@@ -15,7 +16,8 @@ type file struct {
 	*doc.File
 	text     *doc.Text
 	facts    []string // rows shown under the header
-	abs      string   // the full path, for code that was opened by following a name
+	abs      string   // the full path, for a file that was opened by its path or by following a name
+	read     bool     // it was opened by its path, without a repository
 	problem  string   // why there is no text to show
 	message  bool     // this is the commit's own text, not a file
 	meta     int      // rows of a message that describe the commit
@@ -36,6 +38,14 @@ type file struct {
 	colours                   [2]*[2]colour.Spans // one for each engine
 	colouring                 [2]bool
 	md                        markdown
+}
+
+// label names the file in a message. A full path would leave no room for the rest.
+func (f *file) label() string {
+	if f.read {
+		return filepath.Base(f.abs)
+	}
+	return f.Path
 }
 
 func (f *file) hasText() bool { return f.loaded && f.text != nil && f.problem == "" }

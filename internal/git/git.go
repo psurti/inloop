@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 )
@@ -124,6 +125,20 @@ func (r *Repo) operation() *Operation {
 // Editor is the command that git would start to edit a message.
 func (r *Repo) Editor() string {
 	b, err := r.git("var", "GIT_EDITOR")
+	if s := strings.TrimSpace(string(b)); err == nil && s != "" {
+		return s
+	}
+	return "vi"
+}
+
+// Editor is the same outside any repository. A repository's own settings could
+// name any program.
+func Editor(ctx context.Context) string {
+	c := (&Repo{Top: "/", ctx: ctx}).command("var", "GIT_EDITOR")
+	c.Env = slices.DeleteFunc(c.Env, func(s string) bool {
+		return strings.HasPrefix(s, "GIT_DIR=") || strings.HasPrefix(s, "GIT_WORK_TREE=")
+	})
+	b, err := c.Output()
 	if s := strings.TrimSpace(string(b)); err == nil && s != "" {
 		return s
 	}

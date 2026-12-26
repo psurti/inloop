@@ -63,4 +63,21 @@ for apple in (True,False):
     r.key(']',.4); see('version 2'); r.key('1'); r.key('\r',.4); r.key('3',.4); see('version 2'); r.key('3',.3); see('First')
     r.key('\x07\x07q'); e=r.end(); bad+=len(wrong)
     if wrong or e: print('review',apple,w,h,'wrong',wrong,'exit',e); bad+=bool(e)
+
+# zm PATH, in a folder that is not in a repository.
+F=os.path.realpath(tempfile.mkdtemp()); os.mkdir(F+'/sub')
+open(F+'/README.md','w').write('# Notes \u65e5\u672c\n\nSome *words* and a \U0001f44d.\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n'+'More text to read here.\n\n'*40)
+open(F+'/b.txt','w').write(''.join(f'line {i}\t\u65e5\n' for i in range(90))); open(F+'/sub/c.go','w').write('package c\n')
+for apple in (True,False):
+  for w,h in ((120,30),(200,50),(80,24)):
+    for args,first in (((F+'/README.md',),'Some words'),((F,),'1 Files')):
+      r=Z(F,w,h,apple,args=args); wrong=[]
+      if not r.ready(): wrong.append('not ready')
+      r.read(.3); b=r.check(); tot+=1
+      if b or r.row(first)<0: wrong.append((first,b[:2]))
+      for i in range(40):
+        k=random.choice([k for k in keys if k!='1']+['\r']*3); r.key(k,.02); b=r.check(); tot+=1
+        if b: wrong.append((i,repr(k),b[:2]))
+      r.key('\x07\x07\x07q'); e=r.end(); bad+=len(wrong)+bool(e)
+      if wrong or e or r.vt.un: print('path',args,apple,w,h,'wrong',wrong[:2],'exit',e,r.vt.un)
 print('screens',tot,'wrong',bad)

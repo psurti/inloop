@@ -12,6 +12,7 @@ import (
 
 	"zm/internal/colour"
 	"zm/internal/doc"
+	"zm/internal/files"
 	"zm/internal/git"
 	"zm/internal/github"
 	"zm/internal/page"
@@ -78,6 +79,7 @@ type Hooks struct {
 	Trees      string          // folder for temporary worktrees
 	Compare    *git.Comparison // what to show first, or nil
 	Review     *github.Client  // reads the pull requests to list, or nil
+	Read       *files.Target   // the file or folder to show instead of a repository, or nil
 }
 
 type App struct {
@@ -121,6 +123,7 @@ type App struct {
 	comparing
 	reviewing
 	navigating
+	shelf shelf
 
 	mg    *merging // the conflict screen, if it is open
 	busy  string   // what the conflict screen waits for
@@ -165,6 +168,10 @@ func New(repo *git.Repo, engine colour.Engine, h Hooks) *App {
 
 // Start reads the repository and opens the first screen it calls for.
 func (a *App) Start() {
+	if a.reading() {
+		a.startReading()
+		return
+	}
 	if a.cmp != nil {
 		a.startCompare()
 	}
@@ -275,6 +282,7 @@ func (d *document) forget() {
 	for i, f := range d.files {
 		n := newFile(f.File)
 		n.collapsed = f.collapsed || n.collapsed
+		n.abs, n.read = f.abs, f.read
 		d.files[i] = n
 	}
 }
@@ -710,6 +718,10 @@ func (a *App) schedule() {
 // loader prepares a task that loads some files. It notes what it needs now,
 // because the loop may change the document while the task runs.
 func (a *App) loader(d *document, ids []int) func() []git.Loaded {
+	if a.reading() { // it shows one file
+		path := d.files[ids[0]].abs
+		return func() []git.Loaded { return []git.Loaded{loadPath(path)} }
+	}
 	fs := make([]*doc.File, len(ids))
 	for k, i := range ids {
 		fs[k] = d.files[i].File
@@ -744,6 +756,9 @@ func (f *file) take(g git.Loaded) {
 	}
 	f.text = g.Text
 	f.facts = append(slices.Clone(f.facts), g.Text.Notes...)
+	if f.read && isMarkdown(f.Path) && !f.md.paged {
+		f.md.next = &target{}
+	}
 	if len(g.Text.Units) == 0 && len(f.facts) == 0 {
 		f.facts = []string{"The file is empty"}
 	}
@@ -764,7 +779,7 @@ func (a *App) Ready() bool {
 			return false
 		}
 	}
-	return a.state != nil
+	return a.state != nil || a.reading() && !a.shelf.busy
 }
 
 // openCommit loads a commit and shows it.
@@ -807,6 +822,10 @@ func (a *App) refresh() {
 		return
 	}
 	a.refreshing = true
+	if a.reading() {
+		a.refreshPath()
+		return
+	}
 	if s := a.sites[""]; s != nil { // its servers know the files as they were
 		s.servers.Close()
 	}

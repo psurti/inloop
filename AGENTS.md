@@ -1,7 +1,7 @@
 # Instructions for agents
 
-zm is a terminal viewer for git diffs, merge conflicts and GitHub pull requests, written
-in Go for macOS. `README.md` describes what it does and its keys.
+zm is a terminal viewer for git diffs, merge conflicts, GitHub pull requests and single
+files, written in Go for macOS. `README.md` describes what it does and its keys.
 
 ## Worktrees are mandatory for features and fixes
 
@@ -56,6 +56,7 @@ keys or pages, also run `make screens`. Report what failed or was skipped.
 | --- | --- |
 | `main.go` | Arguments, settings, and connecting the packages |
 | `internal/doc` | Changed files and their text. Runs no commands, knows nothing about the screen |
+| `internal/files` | Reads files and folders that the user names by path, without git. Never writes |
 | `internal/git` | Reads repositories through the `git` command. Only `write.go` has commands that change one |
 | `internal/github` | Reads pull requests through `gh`. Never changes anything on GitHub |
 | `internal/lsp` | Asks language servers about names |

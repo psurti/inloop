@@ -84,6 +84,9 @@ func (a *App) Key(k string) {
 		a.mergeKey(k)
 		return
 	}
+	if a.reading() && a.readingKey(k) {
+		return
+	}
 	if k == "ctrl+c" {
 		a.prefix = true
 		return
@@ -503,7 +506,7 @@ func (a *App) Mouse(x, y int, b string) {
 	a.pick = nil
 	switch {
 	case y == 0:
-		if x >= a.W-len(fullLabel(true))-1 {
+		if x >= a.W-len(fullLabel(true))-1 && !a.reading() {
 			a.toggleFull()
 		}
 	case !inBody:

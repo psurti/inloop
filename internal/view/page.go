@@ -104,6 +104,9 @@ func (f *file) noPage() string {
 
 // only gives the side of a file that has one version, or -1.
 func (f *file) only() int {
+	if f.read {
+		return 1
+	}
 	switch f.Status {
 	case 'D':
 		return 0
@@ -157,6 +160,8 @@ func (a *App) togglePage(fi int) {
 		a.msg = "Diff"
 		if f.described {
 			a.msg = "The original text"
+		} else if f.read {
+			a.msg = "Text"
 		}
 		return
 	case f.md.next != nil:
@@ -164,6 +169,8 @@ func (a *App) togglePage(fi int) {
 		a.msg = "The file stays a diff"
 		if f.described {
 			a.msg = "The original text stays"
+		} else if f.read {
+			a.msg = "The text stays"
 		}
 		return
 	}
@@ -261,7 +268,7 @@ func (a *App) refuse(f *file, err error) {
 		f.md.paged = false
 	}
 	f.md.next = nil
-	name := f.Path
+	name := f.label()
 	if f.described {
 		name = "the description"
 	}
@@ -476,6 +483,9 @@ func (a *App) readNext(w *swap, to map[int]int, tries int) bool {
 
 // keepPage carries a page over to the file's new state.
 func (a *App) keepPage(f, n *file) {
+	if n.read && !f.hasText() { // it is shown for the first time
+		return
+	}
 	n.md.paged, n.md.two, n.md.next = f.md.paged, f.md.two, f.md.next
 	if !n.md.paged && n.md.next == nil {
 		return
@@ -1040,6 +1050,9 @@ func (a *App) pageLabel(d *file) (x int, s string) {
 	s = "[Diff] Page "
 	if d.md.paged {
 		s = " Diff [Page]"
+	}
+	if d.read {
+		s = strings.Replace(s, "Diff", "Text", 1)
 	}
 	return l - len(s) - 2, s
 }

@@ -51,6 +51,9 @@ func (a *App) listed() *document {
 }
 
 func (a *App) items() (out []item) {
+	if a.reading() {
+		return a.shelf.rows
+	}
 	last := doc.InCommit
 	fs := a.listed().files
 	for i, f := range fs {
@@ -117,6 +120,7 @@ func (a *App) showSide(on, focus bool) {
 	}
 	a.sideFocus = on && focus
 	if on {
+		a.needList()
 		a.sideHid = false
 	}
 }
@@ -127,6 +131,9 @@ func (a *App) tabAt() []int {
 	if a.cmp != nil || a.hub != nil {
 		n = 3
 	}
+	if a.reading() {
+		n = 1
+	}
 	var at []int
 	for i := range n + 1 {
 		at = append(at, i*w/n)
@@ -135,6 +142,9 @@ func (a *App) tabAt() []int {
 }
 
 func (a *App) setTab(t int) {
+	if a.reading() {
+		t = tabFiles
+	}
 	a.tab = t
 	a.showSide(true, true)
 	if t == tabHistory && len(a.entries) == 0 {
@@ -148,7 +158,7 @@ func (a *App) moveSel(n int) {
 	t := a.tab
 	last := a.sideLen() - 1
 	a.sel[t] = max(0, min(a.sel[t]+n, last))
-	if t == tabChanges {
+	if t == tabChanges || t == tabFiles {
 		it := a.items()
 		ok := func() bool { return a.sel[t] >= 0 && a.sel[t] < len(it) && it[a.sel[t]].file >= 0 }
 		d := 1
@@ -171,7 +181,7 @@ func (a *App) reveal() {
 	t, rows := a.tab, a.sideRows()
 	a.from[t] = min(a.from[t], a.sel[t])
 	a.from[t] = max(a.from[t], a.sel[t]-rows+1, 0)
-	if t == tabChanges && a.sel[t] == 1 {
+	if (t == tabChanges || t == tabFiles) && a.sel[t] == 1 {
 		a.from[t] = 0 // keep the first heading in view
 	}
 }
@@ -183,6 +193,9 @@ func (a *App) sideScroll(n int) {
 }
 
 func (a *App) sideKey(k string) bool {
+	if a.reading() && a.shelfKey(k) {
+		return true
+	}
 	page := max(1, a.sideRows()-1)
 	switch k {
 	case "ctrl+n", "down":
@@ -237,6 +250,10 @@ func (a *App) chosen() *file {
 
 func (a *App) choose(i int) {
 	if i < 0 || i >= a.sideLen() {
+		return
+	}
+	if a.reading() {
+		a.choosePath(i)
 		return
 	}
 	if a.inPulls() {

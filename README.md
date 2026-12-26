@@ -8,6 +8,7 @@ A quick look at git changes from the terminal, for macOS Terminal and iTerm2. It
 shows uncommitted changes and commits side by side or unified, as changed lines
 or full files, in One Dark colours. It also resolves merge
 conflicts, one file at a time, and shows the pull requests of a project on GitHub.
+Files outside a repository can be read too, with Markdown as a page.
 
 Only resolving conflicts changes your files. Opening a pull request adds its commits
 to `.git`, without a branch or tag. Following a name in it, or `o`, also checks out its
@@ -32,6 +33,16 @@ installed and logged in:
     zm review
 
 Descriptions are shown as pages, with their HTML formatted. Enter opens a folded section.
+
+To read a file as it is now, inside or outside a repository:
+
+    zm notes.md                  # Markdown opens as a page
+    zm ~/notes                   # the files of a folder, and its README
+    zm ./review                  # a file called review, because zm review shows pull requests
+
+This shows no changes. `b` lists the files of the folder, `v` switches between the page and
+its text, and `r` reads the file again. Keys for changes, commits and names in code say
+that they do not work there.
 
 Press `?` for all keys. The main ones:
 

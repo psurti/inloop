@@ -1,5 +1,5 @@
 // zm shows git changes and commits in the terminal, and helps to resolve merge
-// conflicts.
+// conflicts. It also shows files and folders that are named by their path.
 package main
 
 import (
@@ -15,6 +15,7 @@ import (
 
 	"zm/internal/colour"
 	"zm/internal/doc"
+	"zm/internal/files"
 	"zm/internal/git"
 	"zm/internal/github"
 	"zm/internal/page"
@@ -29,6 +30,7 @@ usage: zm                                      uncommitted changes and history
        zm -r REVISION [-- PATH...]             a commit and the working files
        zm -r REVISION REVISION [-- PATH...]    two commits
        zm review                               the open pull requests on GitHub
+       zm PATH                                 a file, or the files of a folder
 
 -r takes the revisions that git diff takes:
 
@@ -41,6 +43,10 @@ zm review needs GitHub's command gh, and fetches the commits of each pull reques
 that you open. It creates no branch, and sends nothing to GitHub. To follow names
 through the code, or to open a file in the editor, it checks out the pull request in a
 temporary worktree, and removes that when it ends.
+
+zm PATH shows a file as it is now, inside or outside a repository, and Markdown as a
+page. It shows no changes. For a file called review, type zm ./review, because zm review
+shows pull requests.
 
 Press ? inside zm for its keys. Set NO_COLOR=1 to turn colour off.
 `
@@ -71,6 +77,18 @@ func revisions(args []string) (q git.Question, err error) {
 	return q, nil
 }
 
+// path reads the words that name a file or a folder.
+func path(args []string) (*files.Target, error) {
+	if args[0] == "--" {
+		args = args[1:]
+	}
+	if len(args) != 1 {
+		return nil, errors.New("give one path. To compare revisions, use zm -r")
+	}
+	t, err := files.Find(args[0])
+	return &t, err
+}
+
 func run() int {
 	var ask *git.Question
 	wrong := func(err error) int {
@@ -78,6 +96,7 @@ func run() int {
 		return 2
 	}
 	review := false
+	var read *files.Target
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "-r":
@@ -97,8 +116,15 @@ func run() int {
 		case "-v", "--version", "version":
 			fmt.Println("zm", version())
 			return 0
+		default:
+			if w := os.Args[1]; w == "--" || !strings.HasPrefix(w, "-") {
+				var err error
+				if read, err = path(os.Args[1:]); err != nil {
+					return wrong(err)
+				}
+			}
 		}
-		if ask == nil && !review {
+		if ask == nil && !review && read == nil {
 			fmt.Fprintf(os.Stderr, "zm does not know %q\n\n%s", os.Args[1], usage)
 			return 2
 		}
@@ -109,13 +135,16 @@ func run() int {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel() // stops git commands that still run
-	dir, err := os.Getwd()
-	if err != nil {
-		return fail(err)
-	}
-	repo, err := git.Open(ctx, dir)
-	if err != nil {
-		return fail(err)
+	var dir string
+	var repo *git.Repo
+	var err error
+	if read == nil {
+		if dir, err = os.Getwd(); err != nil {
+			return fail(err)
+		}
+		if repo, err = git.Open(ctx, dir); err != nil {
+			return fail(err)
+		}
 	}
 	var cmp *git.Comparison
 	if ask != nil {
@@ -145,6 +174,7 @@ func run() int {
 		Trees:      trees(),
 		Compare:    cmp,
 		Review:     hub,
+		Read:       read,
 	})
 	defer func() {
 		for _, s := range a.Close() {

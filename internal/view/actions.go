@@ -91,6 +91,10 @@ func (a *App) copyName() {
 		a.copy(a.doc.commit.ID, "Copied the commit identifier")
 		return
 	}
+	if f.read {
+		a.copy(f.abs, "Copied the path")
+		return
+	}
 	a.copy(f.Path, "Copied the path")
 }
 
@@ -127,7 +131,12 @@ func (a *App) openFile() {
 	// file, where the user can go on.
 	own := d.pull != nil || d.still
 	past := !own && (d.commit != nil || d.compare != nil && d.compare.Commit != "")
-	folder := func() (string, error) { return a.repo.Top, nil }
+	folder := func() (string, error) {
+		if f.read { // its full path is known
+			return "", nil
+		}
+		return a.repo.Top, nil
+	}
 	run := a.background
 	show := func(fn func()) { a.post(fn) }
 	if own {
@@ -151,6 +160,8 @@ func (a *App) openFile() {
 			err = gone
 		case e != nil && own:
 			err = errors.New("this version does not have the file")
+		case e != nil && f.read:
+			err = errors.New("it cannot be found any more")
 		case e != nil:
 			err = errors.New("the file is not in the working folder")
 		case info.IsDir():
@@ -168,11 +179,11 @@ func (a *App) openFile() {
 		}
 		editor := ""
 		if err == nil {
-			editor = a.repo.Editor()
+			editor = a.editor()
 		}
 		show(func() {
 			if err != nil {
-				a.msg = "Cannot open " + f.Path + ": " + err.Error()
+				a.msg = "Cannot open " + f.label() + ": " + err.Error()
 				return
 			}
 			start := func() { a.Edit = &Edit{Command: editor, Path: path, Line: line, Before: col} }

@@ -84,6 +84,9 @@ func Size(n int64) string {
 
 // Sizes describes the old and new sizes.
 func (f *File) Sizes() string {
+	if len(f.Versions) == 1 && f.Versions[0].Name == "new" { // it is compared with nothing
+		return Size(f.Versions[0].Size)
+	}
 	var p []string
 	for _, v := range f.Versions {
 		if v.Exists() {

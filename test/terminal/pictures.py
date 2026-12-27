@@ -78,7 +78,7 @@ if __name__=='__main__':
         bad+=n
     for how in ('q','an internal error','SIGTERM'): # leave while a picture is on the screen
       for w,h in sizes:
-        r=ZP(mine,w,h,False); r.ready(); r.key('v'); r.ready(); had=r.same() and len(r.vt.shown())
+        r=ZP(mine,w,h,False); r.ready(); had=r.same() and len(r.vt.shown())
         if how=='SIGTERM': os.kill(r.pid,15)
         else: r.key({'q':'q'}.get(how,'X'))
         e=r.end(10); ok=had and e!='STUCK' and (e==0)==(how=='q') and not left(r)

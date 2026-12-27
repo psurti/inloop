@@ -54,10 +54,11 @@ func TestPage(t *testing.T) {
 	d := start(t, g.Dir, 120, 60)
 	d.goTo("a.go")
 	d.press("v")
-	d.has("Only Markdown files have pages")
-	d.hasNot("Diff [Page]")
+	d.has("Only Markdown files have pages", "Diff [Page]")
 	d.goTo("three lines")
+	d.press("v")
 	d.has("[Diff] Page")
+	d.goTo("three lines")
 	row := d.cur - d.top
 	d.press("v")
 	d.has("Diff [Page]", "Guide\n", "═════", "+  The first paragraph has three lines.", "the guide (https://a.b/c)", "• one", "+  • three",
@@ -92,7 +93,7 @@ func TestTwoPages(t *testing.T) {
 	g.Write("new.md", "# New\n")
 	d := start(t, g.Dir, 120, 80)
 	d.goTo("three lines")
-	d.press("v", "s")
+	d.press("s")
 	d.has("To be removed.", "Two pages")
 	for _, l := range strings.Split(d.screen(), "\n") {
 		if strings.Contains(l, "The last paragraph") && strings.Count(l, "The last paragraph.") != 2 || strings.Contains(l, "Run make") && strings.Count(l, "Run make") != 2 {
@@ -129,15 +130,13 @@ func TestTwoPages(t *testing.T) {
 	d.press("v", "v")
 	d.has("To be removed.", "Diff [Page]")
 	d.goTo("new.md")
-	d.press("v", "s")
+	d.press("s")
 	d.has("There is no other version")
 }
 
 func TestPageCopy(t *testing.T) {
 	g := pageRepo(t)
 	d := start(t, g.Dir, 120, 80)
-	d.goTo("three lines")
-	d.press("v")
 	copied := func(from string, n int, want string) {
 		t.Helper()
 		d.goTo(from)
@@ -181,7 +180,7 @@ func TestPageSearchAndOpen(t *testing.T) {
 	g.Git("config", "core.editor", "my-editor")
 	d := start(t, g.Dir, 120, 80)
 	d.goTo("three lines")
-	d.press("v", "/")
+	d.press("/")
 	d.typed("run make")
 	d.has("1 match", "Pages leave out removed text")
 	if !strings.Contains(d.here(), "Run make install") {
@@ -204,8 +203,6 @@ func TestPageSearchAndOpen(t *testing.T) {
 func TestPageRefresh(t *testing.T) {
 	g := pageRepo(t)
 	d := start(t, g.Dir, 120, 80)
-	d.goTo("three lines")
-	d.press("v")
 	d.goTo("The last")
 	row := d.cur - d.top
 	g.Write("guide.md", "Intro.\n\n"+after)
@@ -269,6 +266,7 @@ func TestDiagrams(t *testing.T) {
 	}
 	g.Write("d.md", "# D\n\n```mermaid\nsequenceDiagram\n  Alice->>Bob: Hello there\n```\n\nBetween.\n\n"+long+"```\n\n```mermaid\nflowchart LR\n  A[Start --> B\n```\n\n```mermaid\nwibble\n```\n\nEnd.\n")
 	d := start(t, g.Dir, 120, 200)
+	d.press("v")
 	d.goTo("End.")
 	row := d.cur - d.top
 	d.press("v")
@@ -294,7 +292,7 @@ func TestDiagramPictures(t *testing.T) {
 	g.Write("d.md", "# D\n\nBefore.\n\n```mermaid\nsequenceDiagram\n  Alice->>Bob: Hello there\n```\n\nEnd.\n")
 	d := start(t, g.Dir, 120, 60)
 	d.SetCell(page.Cell{W: 18, H: 34})
-	d.press("v")
+	d.settle()
 	shown := func() (n int, x int) {
 		f := d.Frame()
 		x = f.W
@@ -348,7 +346,9 @@ func TestDiagramPictures(t *testing.T) {
 
 func TestPageButton(t *testing.T) {
 	g := pageRepo(t)
-	d := start(t, g.Dir, 120, 60)
+	d := start(t, g.Dir, 120, 60).press("v")
+	d.goTo("three lines")
+	d.press("v")
 	for y, l := range strings.Split(d.screen(), "\n") {
 		if i := strings.Index(l, "[Diff] Page"); i >= 0 {
 			d.Mouse(len([]rune(l[:i]))+8, y, "left")

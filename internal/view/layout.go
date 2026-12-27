@@ -29,6 +29,7 @@ type file struct {
 
 	loaded, queued, collapsed bool
 	wanted                    bool // the user asked for a large file
+	clash                     bool // a comparison shows its text with conflicts
 	opened                    bool // expanded by a search that may be cancelled
 	expand                    map[int32][2]int32
 	visits                    []int32            // unchanged units that a name led to, in order

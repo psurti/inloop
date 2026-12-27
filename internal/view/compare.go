@@ -47,6 +47,7 @@ func (a *App) startCompare() {
 			if err != nil {
 				d.empty = err.Error()
 			}
+			a.noteConflicts(d)
 			a.cmpDoc = d
 			if a.cmpAsked == a.asked {
 				a.started, a.opening = true, false
@@ -109,6 +110,36 @@ func (a *App) keepCompare() {
 		f.queued = false
 		f.md.parsed.reading = [2]bool{}
 	}
+}
+
+// noteConflicts finds the files of a comparison whose working text has
+// conflicts. They are no pages, because Markdown gives the markers a meaning.
+func (a *App) noteConflicts(d *document) {
+	if d == nil || d.compare == nil || d.compare.Commit != "" {
+		return
+	}
+	in := map[string]bool{}
+	for _, f := range a.changes.files {
+		if f.Group == doc.Conflicted {
+			in[f.Path] = true
+		}
+	}
+	var ids []int
+	for i, f := range d.files {
+		if f.clash = in[f.Path]; f.clash && (f.md.paged || f.md.next != nil) {
+			ids = append(ids, i)
+		}
+	}
+	end := func() {
+		for _, i := range ids {
+			d.files[i].md.paged, d.files[i].md.next = false, nil
+		}
+	}
+	if len(ids) > 0 && a.doc == d && !a.none() {
+		a.change(ids, end)
+		return
+	}
+	end()
 }
 
 // inChanges finds the conflicted file that a comparison shows with its

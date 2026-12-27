@@ -49,7 +49,8 @@ type stop struct {
 	side int
 	path string // of the file, and its line there, for a version that was read again
 	grp  doc.Group
-	line int // counted from 1, or 0 if it is no line of text
+	line int  // counted from 1, or 0 if it is no line of text
+	page bool // the line is the source of a row of a page
 }
 
 // goal is a line to go to when its file has been read.
@@ -57,6 +58,7 @@ type goal struct {
 	file, line, side int
 	off, row         int
 	about            *github.Thread // the line is where this is, or nil
+	page             *stop          // the row of a page to return to, or nil
 	load             bool           // only read the file. What follows chooses the line
 	then             func()         // what to do on arrival, or nil
 }
@@ -635,6 +637,11 @@ func (a *App) reach() {
 		}
 		return
 	}
+	paged := g.page != nil && f.md.paged && f.noPage() == ""
+	if paged && !f.ready(f.md.two) {
+		a.schedule()
+		return
+	}
 	a.goal = nil
 	defer g.arrive()
 	if g.load {
@@ -648,12 +655,21 @@ func (a *App) reach() {
 		return
 	}
 	u := us[max(0, min(g.line, len(us))-1)]
+	if paged {
+		p := g.page.at
+		p.file, p.unit = g.file, u
+		a.lay[g.file] = nil
+		a.side = g.page.side // the page of a deleted file has only the other one
+		a.relayout(p, g.row)
+		a.schedule()
+		return
+	}
 	if !f.text.Units[u].Change && !slices.Contains(f.visits, u) {
 		f.visits = append(slices.Clone(f.visits), u) // a search may be reading the old ones
 		slices.Sort(f.visits)
 	}
 	if f.md.paged { // a page has no lines of code
-		f.md.paged, f.md.next = false, nil
+		f.md.leave()
 	}
 	a.lay[g.file] = nil
 	a.side = g.side
@@ -677,7 +693,14 @@ func (a *App) standing() (s stop) {
 	}
 	f, r, _ := a.row(a.cur)
 	s.path, s.grp = f.Path, f.Group
-	if f.message || r.kind != kCode {
+	if f.message {
+		return s
+	}
+	if r.kind == kPage {
+		s.line, s.page = f.text.Number(s.at.unit, s.at.side), true
+		return s
+	}
+	if r.kind != kCode {
 		return s
 	}
 	if s.at.side == 1 && r.b >= 0 || s.at.side == 0 && r.a >= 0 {
@@ -733,6 +756,9 @@ func (a *App) retrace(from, to *[]stop, none string) {
 	}
 	if f := d.files[i]; s.line > 0 && (d != s.doc || !f.hasText()) {
 		a.goal = &goal{file: i, line: s.line, side: s.at.side, off: s.at.off, row: s.row}
+		if s.page {
+			a.goal.page = &s
+		}
 		a.reach()
 		return
 	}

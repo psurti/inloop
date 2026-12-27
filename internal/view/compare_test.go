@@ -168,8 +168,9 @@ func TestCompareLeftWhileLoading(t *testing.T) {
 	d.showChanges() // at once
 	loaded(d)
 
-	d.Key("v")
 	f := d.doc.files[0]
+	f.md.parsed = parsed{} // so that its page is read again
+	d.change([]int{0}, func() {})
 	if !f.md.parsed.reading[1] {
 		t.Fatal("no page is being read")
 	}

@@ -117,6 +117,7 @@ type App struct {
 	pick    *place // where a selection started
 
 	loading, painting int
+	pageReads         int // versions that are being read for pages
 	paint             chan func(*colour.Colourer)
 	engine            colour.Engine
 	theme             *Theme
@@ -211,6 +212,7 @@ func (a *App) Start() {
 			}
 			a.state, a.stale = s, true
 			a.changes = changesDoc(s)
+			a.noteConflicts(a.cmpDoc)
 			a.loadHistory() // so that it is there when the user presses 2
 			defer func() { a.offerDrafts(ds) }()
 			if a.started || a.cmp != nil { // the user has already opened something
@@ -243,6 +245,7 @@ func changesDoc(s *git.State) *document {
 
 func newFile(f *doc.File) *file {
 	n := &file{File: f, facts: f.Facts()}
+	n.md.paged = n.noPage() == "" // also for a large file, once it is loaded
 	n.tooLarge = f.TooLarge() && !f.Binary
 	n.collapsed = n.tooLarge
 	n.loaded = f.Binary
@@ -811,9 +814,6 @@ func (f *file) take(g git.Loaded) {
 	}
 	f.text = g.Text
 	f.facts = append(slices.Clone(f.facts), g.Text.Notes...)
-	if f.read && isMarkdown(f.Path) && !f.md.paged {
-		f.md.next = &target{}
-	}
 	if len(g.Text.Units) == 0 && len(f.facts) == 0 {
 		f.facts = []string{"The file is empty"}
 	}
@@ -910,7 +910,10 @@ func (a *App) refresh() {
 			}
 			a.swapHistory(s.Head, es)
 			old, next := a.changes, changesDoc(s)
-			install := func() { a.state, a.changes, a.stale = s, next, true }
+			install := func() {
+				a.state, a.changes, a.stale = s, next, true
+				a.noteConflicts(a.cmpDoc)
+			}
 			if a.doc == old {
 				a.swap(&swap{old: old, next: next, install: install, left: install}, 0)
 				return
@@ -924,6 +927,7 @@ func (a *App) refresh() {
 				a.refreshed("The comparison is not refreshed: " + cerr.Error())
 			default:
 				next := compareDoc(c)
+				a.noteConflicts(next)
 				a.swap(&swap{old: d, next: next, install: func() { a.cmp, a.cmpDoc, a.outdated = c, next, false }, left: func() {}}, 0)
 			}
 		})
@@ -1018,6 +1022,7 @@ func (a *App) swap(w *swap, tries int) {
 		a.home = follow(old, next, to, a.home)
 	}
 	hadPlace := !a.none()
+	from := a.heirs(next.files, to)
 	for i, f := range old.files {
 		k := to[i]
 		if k < 0 || !next.files[k].same(f) {
@@ -1029,10 +1034,18 @@ func (a *App) swap(w *swap, tries int) {
 			n.text, n.expand, n.colours, n.shade = f.text, f.expand, f.colours, f.shade
 			n.visits = f.visits
 			n.sects = f.sects
+			read := n.md.parsed.docs // for the page of another entry
 			n.md.parsed = f.md.parsed
+			for s, v := range read {
+				if v != nil {
+					n.md.parsed.docs[s] = v
+				}
+			}
 			n.md.parsed.reading, n.md.parsed.colouring = [2]bool{}, [2][2]bool{}
 		}
-		a.keepPage(f, n)
+	}
+	for k, i := range from {
+		a.keepPage(old.files[i], next.files[k])
 	}
 	a.gen++
 	a.loading, a.painting = 0, 0

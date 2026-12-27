@@ -496,7 +496,6 @@ func TestSideOfPages(t *testing.T) {
 	g.Write("new.md", "# New\n")
 	d := start(t, g.Dir, 120, 80)
 	d.goTo("three lines")
-	d.press("v") // and wait until it is ready
 	d.press("x")
 	d.has("There is no other version on this page. Press s for old and new")
 	d.sees("")
@@ -513,8 +512,7 @@ func TestSideOfPages(t *testing.T) {
 	if !strings.Contains(d.clip, "two lines") || !strings.HasPrefix(d.msg, "Copied ") || !strings.Contains(d.msg, " old line") {
 		t.Errorf("%q, %q", d.msg, d.clip)
 	}
-	d.goTo("# New")
-	d.press("v")
+	d.goTo("  New")
 	d.press("x")
 	d.has("There is no other version of this file")
 }

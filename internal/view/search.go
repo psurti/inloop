@@ -280,6 +280,9 @@ func (a *App) count() {
 				g.L = a.lay[i]
 			}
 			js = append(js, g)
+			if f.md.paged && !f.ready(false) { // its text is not on the page yet
+				a.pending++
+			}
 		case f.waiting() || f.queued:
 			a.pending++
 		default:
@@ -433,7 +436,7 @@ func (a *App) searchLine() string {
 		s += ". Full-file view searches more"
 	}
 	for _, f := range a.doc.files {
-		if f.md.paged && !f.md.two && f.only() < 0 {
+		if f.hasText() && f.md.paged && !f.md.two && f.only() < 0 {
 			s += ". Pages leave out removed text"
 			break
 		}

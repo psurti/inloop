@@ -17,6 +17,7 @@ import (
 // lead to never changes, so background tasks may read a copy.
 type markdown struct {
 	paged  bool    // shown as a page
+	diff   bool    // stays a diff: the user chose that, or no page could be made
 	two    bool    // as two pages, or was when it was last a page
 	next   *target // becomes this when everything for it is ready
 	bad    error   // why a refresh could not read it
@@ -103,7 +104,7 @@ func (f *file) noPage() string {
 		return ""
 	case f.message || !isMarkdown(f.Path):
 		return "Only Markdown files have pages"
-	case f.Group == doc.Conflicted:
+	case f.Group == doc.Conflicted || f.clash:
 		return "A file with conflicts cannot be shown as a page"
 	case special(f.Old()) || special(f.New()):
 		return "A symbolic link or submodule cannot be shown as a page"
@@ -112,7 +113,7 @@ func (f *file) noPage() string {
 	case f.problem != "":
 		return f.problem
 	case f.tooLarge && !f.wanted:
-		return "This is a large file. Enter loads it, and then v shows the page"
+		return "This is a large file. Enter loads it"
 	}
 	return ""
 }
@@ -156,7 +157,7 @@ func (f *file) advance() bool {
 	if f.md.next == nil || !f.ready(f.md.next.two) {
 		return false
 	}
-	f.md.paged, f.md.two, f.md.next = true, f.md.next.two, nil
+	f.md.paged, f.md.diff, f.md.two, f.md.next = true, false, f.md.next.two, nil
 	f.collapsed, f.opened = false, false
 	return true
 }
@@ -166,12 +167,24 @@ const (
 	otherVersion = "There is no other version of this file"
 )
 
-// togglePage switches a file between its diff and a page.
+// leave shows the diff until the user wants the page again.
+func (m *markdown) leave() { m.paged, m.diff, m.next = false, true, nil }
+
+// isPage is true for a file that is a page, or will be when it is ready.
+func (f *file) isPage() bool { return (f.md.paged || f.md.next != nil) && f.noPage() == "" }
+
+// togglePage switches a file between its page and its diff. A collapsed file
+// expands as a page.
 func (a *App) togglePage(fi int) {
 	f := a.doc.files[fi]
+	why := f.noPage()
 	switch {
-	case f.md.paged:
-		a.change([]int{fi}, func() { f.md.paged, f.md.next = false, nil })
+	case f.md.paged && why == "" && f.collapsed:
+		a.change([]int{fi}, func() { f.collapsed, f.opened = false, false })
+		a.msg = "Page"
+		return
+	case f.md.paged && why == "":
+		a.change([]int{fi}, f.md.leave)
 		a.msg = "Diff"
 		if f.described {
 			a.msg = "The original text"
@@ -189,7 +202,7 @@ func (a *App) togglePage(fi int) {
 		}
 		return
 	}
-	if why := f.noPage(); why != "" {
+	if why != "" {
 		a.msg = why
 		return
 	}
@@ -273,14 +286,18 @@ func (f *file) missing() (out []int) {
 	return
 }
 
-// refuse returns to the diff after a page could not be made.
-func (a *App) refuse(f *file, err error) {
+// refuse returns to the diff after a page could not be made. For a file that is
+// not on the screen it says nothing, because the user did not ask. v tries again.
+func (a *App) refuse(f *file, err error, seen bool) {
+	seen = seen || f.md.next != nil
 	if f.md.paged && f.ready(false) && f.md.next != nil { // only the second page failed
-		f.md.two = false
+		f.md.two, f.md.next = false, nil
 	} else {
-		f.md.paged = false
+		f.md.leave()
 	}
-	f.md.next = nil
+	if !seen {
+		return
+	}
 	name := f.label()
 	if f.described {
 		name = "the description"
@@ -288,20 +305,26 @@ func (a *App) refuse(f *file, err error) {
 	a.msg, a.noted = "The page of "+name+" could not be made: "+err.Error(), a.refreshing
 }
 
+// mostReads is how many versions are read at once. More would only wait for a
+// hidden copy, and keep the pages of the next document waiting too.
+const mostReads = 4
+
 // schedulePages starts reading, drawing and colouring for pages.
 func (a *App) schedulePages(order func(func(int) bool)) {
 	d, gen := a.doc, a.gen
 	order(func(i int) bool {
 		f := d.files[i]
 		for _, side := range f.missing() {
-			if f.md.parsed.reading[side] {
+			if f.md.parsed.reading[side] || a.pageReads >= mostReads {
 				continue
 			}
 			f.md.parsed.reading[side] = true
+			a.pageReads++
 			t := f.text
 			a.background(func() {
 				v, err := a.readSide(f, t, side)
 				a.post(func() {
+					a.pageReads--
 					if gen != a.gen || f.text != t {
 						return
 					}
@@ -313,7 +336,11 @@ func (a *App) schedulePages(order func(func(int) bool)) {
 							a.msg = map[bool]string{true: "Two pages", false: "Page"}[f.md.two]
 						}
 					case f.md.paged || f.md.next != nil:
-						a.refuse(f, err)
+						f0, f1 := 0, -1
+						if !a.none() {
+							f0, f1 = a.visible()
+						}
+						a.refuse(f, err, f0 <= i && i <= f1)
 					default:
 						return
 					}
@@ -460,13 +487,16 @@ func (a *App) readNext(w *swap, to map[int]int, tries int) bool {
 		err  error
 	}
 	var js []job
+	from, seen := a.heirs(next.files, to), map[int]bool{}
 	f0, f1 := a.visible()
 	for i := f0; i <= f1 && len(js) < 64; i++ {
-		if to[i] < 0 {
+		k := to[i]
+		if k < 0 || seen[k] {
 			continue
 		}
-		f, n := a.doc.files[i], next.files[to[i]]
-		if !f.md.paged || !n.hasText() || n.noPage() != "" || f.hasText() && f.text.Buf == n.text.Buf {
+		seen[k] = true
+		f, n := a.doc.files[from[k]], next.files[k]
+		if !n.pagedAfter(f) || !n.hasText() || n.same(f) && f.hasText() && f.text.Buf == n.text.Buf {
 			continue
 		}
 		for _, side := range n.sides(f.md.two) {
@@ -501,21 +531,50 @@ func (a *App) readNext(w *swap, to map[int]int, tries int) bool {
 	return true
 }
 
-// keepPage carries a page over to the file's new state.
+// pagedAfter tells whether a file is a page in its new state n. What a new file
+// begins as already says whether it can be one.
+func (n *file) pagedAfter(f *file) bool {
+	return n.md.paged && !f.md.diff || f.md.paged && n.noPage() == ""
+}
+
+// heirs gives, for each new file, the old one whose page or diff it takes over.
+// Two can become one, as when the rest of a partly staged file is staged. Then
+// the one at the cursor counts, and otherwise the one in the same group.
+func (a *App) heirs(next []*file, to map[int]int) map[int]int {
+	from := map[int]int{}
+	for i, f := range a.doc.files {
+		if k := to[i]; k >= 0 {
+			if _, ok := from[k]; !ok || next[k].same(f) {
+				from[k] = i
+			}
+		}
+	}
+	if !a.none() {
+		if i, _, _ := a.locate(a.cur); to[i] >= 0 {
+			from[to[i]] = i
+		}
+	}
+	return from
+}
+
+// keepPage carries over what the user chose for a file, and its page.
 func (a *App) keepPage(f, n *file) {
 	if n.read && !f.hasText() { // it is shown for the first time
 		return
 	}
-	n.md.paged, n.md.two, n.md.next = f.md.paged, f.md.two, f.md.next
-	if !n.md.paged && n.md.next == nil {
+	was := f.md.paged && f.hasText() || f.md.next != nil
+	n.md.paged = n.pagedAfter(f)
+	n.md.diff, n.md.two, n.md.next = f.md.diff, f.md.two, f.md.next
+	if !n.md.paged && n.md.next == nil && !was {
 		return
 	}
 	if n.md.bad != nil {
-		n.md.paged = false
-		a.refuse(n, n.md.bad)
+		a.refuse(n, n.md.bad, true)
 	} else if why := n.noPage(); why != "" {
-		n.md.paged, n.md.next = false, nil
-		a.msg, a.noted = why, true
+		n.md.next = nil
+		if was {
+			a.msg, a.noted = why, true
+		}
 	} else { // what it waited for can be there already
 		n.advance()
 	}
@@ -525,7 +584,8 @@ func (a *App) keepPage(f, n *file) {
 func (f *file) layoutPage(c config, L *fileLayout, add func(vrow)) {
 	two := f.md.two && c.wide && f.only() < 0
 	if !f.ready(two) {
-		add(vrow{unit: int32(len(f.facts)), a: -1, b: -1, h: 1, kind: kInfo})
+		// n and p stop here, because the changes are known already.
+		add(vrow{unit: int32(len(f.facts)), a: -1, b: -1, h: 1, kind: kInfo, change: len(f.text.Starts) > 0})
 		return
 	}
 	p := &pageRows{two: two}

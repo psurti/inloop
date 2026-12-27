@@ -198,7 +198,7 @@ func pictured(t *testing.T, source string) (d *driver, shown func() *page.Pictur
 	g.Write("d.md", "# D\n\n```mermaid\n"+source+"```\n\nEnd.\n")
 	d = start(t, g.Dir, 120, 60)
 	d.SetCell(page.Cell{W: 18, H: 34})
-	d.press("v")
+	d.settle()
 	return d, func() *page.Picture {
 		for _, c := range d.Frame().C {
 			if c.Pic != nil {
@@ -287,7 +287,7 @@ func TestThemeOnALongPage(t *testing.T) {
 	g.Write("d.md", b.String())
 	d := start(t, g.Dir, 120, 30)
 	d.SetCell(page.Cell{W: 18, H: 34})
-	d.press("v")
+	d.settle()
 	rows := d.total()
 	for range 5 {
 		d.Key("T")

@@ -91,9 +91,12 @@ func (a *App) openPath(path string) {
 			if v != nil {
 				f.md.parsed.docs[1], f.md.paged, f.md.next = v, true, nil
 			}
+			if bad != nil {
+				f.md.paged = false
+			}
 			a.open(&document{title: "File", files: []*file{f}})
 			if bad != nil {
-				a.refuse(f, bad)
+				a.refuse(f, bad, true)
 			}
 		})
 	})
@@ -494,7 +497,7 @@ func (a *App) readingKey(k string) bool {
 	case "s":
 		a.msg = notCompared
 		if !a.none() {
-			if f, _, _ := a.row(a.cur); f.md.paged || f.md.next != nil {
+			if f, _, _ := a.row(a.cur); f.isPage() {
 				a.msg = otherVersion
 			}
 		}

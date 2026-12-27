@@ -304,7 +304,7 @@ func TestCommentsBehindSomething(t *testing.T) {
 		i++
 	}
 	d.rowTo(i)
-	d.press("v").has("[Page]", "doc.md 2 comments")
+	d.has("[Page]", "doc.md 2 comments")
 	d.press("down", "down", "C").has("Press v for the diff")
 	d.press("home", "c") // all folded
 	d.press("N", "N").has("Comment 3 of 7")
@@ -498,7 +498,7 @@ func TestCommentsFromPageAndGap(t *testing.T) {
 				return []map[string]any{h.Thread("doc.md", 3, "ann:first"), h.Thread("doc.md", 6, "ann:fourth"), h.Thread("z.txt", 1, "ann:other")}
 			})
 			d.goTo("doc.md 2 comments")
-			d.press("v").has("[Page]")
+			d.has("[Page]")
 			for !strings.Contains(d.here(), "two") {
 				if d.cur == d.total()-1 {
 					t.Fatal("the page has no second item")

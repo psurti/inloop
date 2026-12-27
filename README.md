@@ -6,9 +6,9 @@
 
 A quick look at git changes from the terminal, for macOS Terminal and iTerm2. It shows
 uncommitted changes and commits side by side or unified, as changed lines or full files,
-in One Dark or One Light colours. It also resolves merge conflicts, one file at a time,
-and shows the pull requests of a project on GitHub. Files outside a repository can be
-read too, with Markdown as a page.
+in One Dark or One Light colours. Markdown files are shown as pages. It also resolves
+merge conflicts, one file at a time, and shows the pull requests of a project on GitHub.
+Files outside a repository can be read too.
 
 Only resolving conflicts changes your files. Opening a pull request adds its commits
 to `.git`, without a branch or tag. Following a name in it, or `o`, also checks out its
@@ -53,7 +53,7 @@ Press `?` for all keys. The main ones:
 | `3` | Compare: the files of `zm -r`, and back to that comparison. With `zm review`: the open pull request, and again for the list |
 | `n` `p`, `]` `[` | Next and previous change, next and previous file |
 | `f` | Changed lines or full files |
-| `v` | A Markdown file as a rendered page, or its diff. A pull request's description as a page, or its original text |
+| `v` | Switch a Markdown file from its page to its diff, and back. A pull request's description as a page, or its original text |
 | `z` | Maximize the file at the cursor: only that file, without the sidebar. Again to restore the view, as showing the sidebar also does. `]` and `[` show the next and previous file |
 | `s` | Side by side or unified. On a page, one page or old and new |
 | Left, Right | Move the cursor along the line. Option with them, or Esc `b` and Esc `f`, moves by word |
@@ -96,7 +96,8 @@ On the conflict screen:
 | `T` | Switch the theme |
 | `]` `[` `q` | Next and previous conflicted file, back to the diff view |
 
-On a page, changed parts have a `+`, and `-` shows where text was removed. Mermaid
+Markdown files open as pages, except those with conflicts. On a page, changed parts have
+a `+`, and `-` shows where text was removed; `v` shows the exact changes. Mermaid
 diagrams are pictures in iTerm2 3.7 or later, and drawn as text in macOS Terminal,
 inside tmux, with `NO_COLOR`, and if the pictures' font lacks a letter. If zm finds
 that a text drawing is incomplete, it shows the diagram's source instead.

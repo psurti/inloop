@@ -202,7 +202,6 @@ func TestPanelSaysWhyNot(t *testing.T) {
 	p.Commit("one")
 	p.Write("read.md", "# One\n\nOther\n")
 	d = start(t, p.Dir, 170, 40)
-	d.press("v")
 	d.goTo("Other")
 	why(d, "Press v for the diff first")
 }

@@ -468,7 +468,7 @@ func TestDescriptionWithoutPage(t *testing.T) {
 	d.press("enter", "v").has("<!-- only a comment -->")
 	d.press("v").has("It has no visible description")
 
-	h, one, _ := pulls(t)
+	h, one, _ := pulls(t) // the page of docs/new.md fails too, but is not on the screen
 	one["body"] = about
 	h.List(one)
 	d = review(t, h.Mine.Dir, 170, 40)

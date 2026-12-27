@@ -13,6 +13,7 @@ import (
 // half is a changed file that waits for two pages, and has only the new one.
 func half() *file {
 	f := newFile(&doc.File{Path: "a.md", OldPath: "a.md", Status: 'M'})
+	f.md.paged = false
 	f.text, f.loaded = doc.Plain("# A\n"), true
 	f.md.next = &target{two: true}
 	f.md.parsed.docs[1] = &version{Doc: &page.Doc{}}
@@ -51,6 +52,7 @@ func TestPageOfAFileThatCannotBeRead(t *testing.T) {
 	g.Write("a.md", "# Two\n")
 	d := start(t, g.Dir, 120, 30)
 	f := newFile(d.doc.files[0].File)
+	f.md.paged = false
 	d.doc.files[0] = f
 	d.lay = nil
 	d.relayout(place{}, 0)

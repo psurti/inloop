@@ -220,7 +220,7 @@ func (a *App) common(k string) bool {
 				a.msg = otherVersion
 				break
 			}
-			if f.md.paged || f.md.next != nil {
+			if f.isPage() {
 				a.togglePages(fi)
 				break
 			}

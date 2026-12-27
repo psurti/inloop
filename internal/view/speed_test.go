@@ -21,7 +21,7 @@ func TestLargePage(t *testing.T) {
 	g.Write("big.md", old)
 	g.Commit("one")
 	g.Write("big.md", strings.Replace(strings.Replace(old, "item one", "item 1", 3), "wrap over", "wrap across", 2)+"\nThe end.\n")
-	d := start(t, g.Dir, 170, 50)
+	d := start(t, g.Dir, 170, 50).press("v") // the diff
 	for _, mode := range []string{"v", "s"} {
 		began := time.Now()
 		d.press(mode)

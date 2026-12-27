@@ -1,0 +1,181 @@
+package github
+
+import (
+	"context"
+	"errors"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Thread is an unresolved comment on a file, with its replies.
+type Thread struct {
+	Path     string
+	Side     int  // 0 for the old text, 1 for the new
+	OnFile   bool // it is about the whole file
+	Outdated bool
+	// Lines count from 1. First and Line are 0 if GitHub has no place for the
+	// thread in the newest version. WasFirst and WasLine are where it began.
+	First, Line       int
+	FirstSide         int // of First and WasFirst
+	WasFirst, WasLine int
+	Code              string // the last line that it was written about, or ""
+	Comments          []Comment
+	Total             int // of comments, of which GitHub gave the first ones
+}
+
+type Comment struct {
+	Author string
+	Time   time.Time
+	Body   string
+	URL    string
+	Unsent bool   // part of a review that the user has not sent
+	Hidden string // why it is hidden on GitHub, or ""
+}
+
+// MostThreads is how many threads Threads reads at most, resolved ones included.
+const MostThreads = 1000
+
+// ErrNewer means that GitHub has another version than the one asked about.
+var ErrNewer = errors.New("the pull request has new commits")
+
+const threadsQuery = `query($owner: String!, $name: String!, $number: Int!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      headRefOid
+      reviewThreads(first: 100, after: $after) {
+        pageInfo { hasNextPage endCursor }
+        nodes {
+          isResolved isOutdated subjectType path diffSide startDiffSide
+          startLine line originalStartLine originalLine
+          comments(first: 100) {
+            totalCount
+            nodes { author { login } createdAt body url state isMinimized minimizedReason diffHunk }
+          }
+        }
+      }
+    }
+  }
+}`
+
+type threadsAnswer struct {
+	Data struct {
+		Repository *struct {
+			PullRequest *struct {
+				HeadRefOid    string
+				ReviewThreads struct {
+					PageInfo struct {
+						HasNextPage bool
+						EndCursor   string
+					}
+					Nodes []threadNode
+				}
+			}
+		}
+	}
+}
+
+type threadNode struct {
+	IsResolved, IsOutdated          bool
+	SubjectType, Path, DiffSide     string
+	StartDiffSide                   string // "" for null
+	StartLine, Line                 int    // 0 for null
+	OriginalStartLine, OriginalLine int
+	Comments                        struct {
+		TotalCount int
+		Nodes      []struct {
+			Author           *struct{ Login string }
+			CreatedAt        time.Time
+			Body, URL, State string
+			IsMinimized      bool
+			MinimizedReason  string
+			DiffHunk         string
+		}
+	}
+}
+
+// Threads gives the unresolved threads of a pull request, and whether there
+// are more threads than it reads. It fails with ErrNewer unless all of them
+// belong to the version p.
+func (c *Client) Threads(ctx context.Context, p Pull) (ts []Thread, more bool, err error) {
+	s := strings.Split(p.Project(), "/")
+	if len(s) != 3 {
+		return nil, false, errors.New("the pull request has no usable address")
+	}
+	args := []string{"api", "graphql", "--hostname", s[0], "-f", "query=" + threadsQuery,
+		"-f", "owner=" + s[1], "-f", "name=" + s[2], "-F", "number=" + strconv.Itoa(p.Number)}
+	after := ""
+	for n := 0; ; {
+		ask := args
+		if after != "" {
+			ask = append(args[:len(args):len(args)], "-f", "after="+after)
+		}
+		b, err := c.gh(ctx, ask...)
+		var a threadsAnswer
+		if err = read(b, err, &a); err != nil {
+			return nil, false, err
+		}
+		if a.Data.Repository == nil || a.Data.Repository.PullRequest == nil {
+			return nil, false, errors.New("GitHub does not know this pull request")
+		}
+		q := a.Data.Repository.PullRequest
+		if q.HeadRefOid != p.HeadID {
+			return nil, false, ErrNewer
+		}
+		for i := range q.ReviewThreads.Nodes {
+			if x := &q.ReviewThreads.Nodes[i]; !x.IsResolved {
+				ts = append(ts, x.thread())
+			}
+		}
+		n += len(q.ReviewThreads.Nodes)
+		page := q.ReviewThreads.PageInfo
+		if !page.HasNextPage || page.EndCursor == "" || page.EndCursor == after {
+			return ts, false, nil
+		}
+		if n >= MostThreads {
+			return ts, true, nil
+		}
+		after = page.EndCursor
+	}
+}
+
+func (x *threadNode) thread() Thread {
+	t := Thread{Path: x.Path, Side: 1, OnFile: x.SubjectType == "FILE", Outdated: x.IsOutdated,
+		First: x.StartLine, Line: x.Line, WasFirst: x.OriginalStartLine, WasLine: x.OriginalLine, Total: x.Comments.TotalCount}
+	if x.DiffSide == "LEFT" {
+		t.Side = 0
+	}
+	t.FirstSide = t.Side
+	start := x.StartLine
+	if x.Line == 0 {
+		start = x.OriginalStartLine
+	}
+	if start != 0 && x.StartDiffSide != "" && x.StartDiffSide != x.DiffSide {
+		t.FirstSide = 1 - t.Side
+	}
+	if t.First == 0 {
+		t.First = t.Line
+	}
+	if t.WasFirst == 0 {
+		t.WasFirst = t.WasLine
+	}
+	for i, n := range x.Comments.Nodes {
+		c := Comment{Author: "ghost", Time: n.CreatedAt, Body: strings.TrimRight(strings.ReplaceAll(n.Body, "\r\n", "\n"), " \t\n"), URL: n.URL, Unsent: n.State == "PENDING"}
+		if n.Author != nil && n.Author.Login != "" { // a deleted account has none
+			c.Author = n.Author.Login
+		}
+		if n.IsMinimized {
+			if c.Hidden = strings.ToLower(n.MinimizedReason); c.Hidden == "" {
+				c.Hidden = "no reason given"
+			}
+		}
+		if i == 0 && !t.OnFile && n.DiffHunk != "" {
+			h := n.DiffHunk[strings.LastIndexByte(n.DiffHunk, '\n')+1:]
+			if h != "" && !strings.HasPrefix(h, "@@") { // without its sign
+				t.Code = strings.TrimRight(h[1:], " \t\r")
+			}
+		}
+		t.Comments = append(t.Comments, c)
+	}
+	return t
+}

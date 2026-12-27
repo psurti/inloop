@@ -10,8 +10,10 @@ import (
 )
 
 // panel shows the message of the commit that last changed the current line, or
-// that zm waits for it. Whatever else B can say is a message.
+// that zm waits for it. Whatever else B can say is a message. With talk, it
+// shows the comments on the line instead.
 type panel struct {
+	talk  *talkPanel
 	about oneSide
 	line  int
 	at    git.Origin
@@ -165,6 +167,9 @@ func (a *App) oldText() string {
 // panelKey handles the keys that belong to the open panel. All others close it
 // and do their usual work.
 func (a *App) panelKey(k string) bool {
+	if a.panel.talk != nil {
+		return a.talkKey(k)
+	}
 	switch k {
 	case "enter":
 		if a.panel.from != nil {
@@ -216,25 +221,36 @@ func (a *App) openOrigin() {
 	})
 }
 
-func (a *App) drawPanel(f *Frame) {
-	p := a.panel
-	if p == nil || a.none() {
-		return
-	}
-	w := min(84, a.mainW()-3)
-	inner := w - 4
+// besides gives the screen rows of the current line, and how many rows there
+// are above and below it for a panel.
+func (a *App) besides() (first, last, above, below int) {
 	// All rows of the line stay visible, unless it fills the window.
 	_, r, _ := a.row(a.cur)
 	_, _, in := a.locate(a.cur)
 	y0, end := a.y0(), a.H-1
-	first := y0 + a.cur - a.top - in
-	last := first + int(r.h) - 1
-	above, below := first-y0, end-last-1
+	first = y0 + a.cur - a.top - in
+	last = first + int(r.h) - 1
+	above, below = first-y0, end-last-1
 	if max(above, below) < 3 {
 		first = y0 + a.cur - a.top
 		last = first
 		above, below = first-y0, end-last-1
 	}
+	return
+}
+
+func (a *App) drawPanel(f *Frame) {
+	p := a.panel
+	if p == nil || a.none() {
+		return
+	}
+	if p.talk != nil {
+		a.drawTalk(f)
+		return
+	}
+	w := min(84, a.mainW()-3)
+	inner := w - 4
+	first, last, above, below := a.besides()
 	most := a.body() / 2
 
 	head, rows, cut := "Asking git who last changed this line", []string(nil), false
@@ -280,7 +296,7 @@ func (a *App) drawPanel(f *Frame) {
 	for i, s := range rows {
 		f.text(x+2, y+1+gap+i, x+w-2, s, st)
 	}
-	end = y + h - 1
+	end := y + h - 1
 	switch {
 	case cut:
 		f.text(x+2, end, x+w-2, "Cut here. Enter opens the commit, with all of it at the top", Style{FG: fgMuted, BG: bgSel})

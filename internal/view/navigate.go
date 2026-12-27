@@ -14,6 +14,7 @@ import (
 	"zm/internal/colour"
 	"zm/internal/doc"
 	"zm/internal/git"
+	"zm/internal/github"
 	"zm/internal/lsp"
 )
 
@@ -55,6 +56,9 @@ type stop struct {
 type goal struct {
 	file, line, side int
 	off, row         int
+	about            *github.Thread // the line is where this is, or nil
+	load             bool           // only read the file. What follows chooses the line
+	then             func()         // what to do on arrival, or nil
 }
 
 type navigating struct {
@@ -535,6 +539,7 @@ func (a *App) live(d *document) *document {
 // jump shows a spot: in the diff if that holds the file, and otherwise the
 // file alone.
 func (a *App) jump(s *site, dir string, to lsp.Spot, text string) {
+	defer a.catchUp()
 	g := &goal{line: to.Line + 1, side: 1, off: to.From, row: a.body() / 3}
 	if a.reading() {
 		if a.doc.list || a.doc.files[0].abs != to.Path {
@@ -625,11 +630,20 @@ func (a *App) reach() {
 		}
 		a.relayout(place{file: g.file, kind: kHead}, 0)
 		a.schedule()
+		if a.goal == nil {
+			g.arrive()
+		}
 		return
 	}
 	a.goal = nil
+	defer g.arrive()
+	if g.load {
+		return
+	}
 	us := f.text.Side(g.side)
-	if len(us) == 0 {
+	if len(us) == 0 || g.about != nil && f.lineOf(g.about) == 0 {
+		a.lay[g.file] = nil // it may have been folded
+		a.relayout(place{file: g.file, kind: kHead}, 0)
 		a.rowTo(g.file)
 		return
 	}
@@ -646,6 +660,12 @@ func (a *App) reach() {
 	a.relayout(place{file: g.file, kind: kCode, unit: u, side: g.side, off: g.off, col: -1}, g.row)
 	a.uncover()
 	a.schedule()
+}
+
+func (g *goal) arrive() {
+	if g.then != nil {
+		g.then()
+	}
 }
 
 // standing notes where the reader is.
@@ -687,6 +707,7 @@ func (a *App) retrace(from, to *[]stop, none string) {
 		a.msg = none
 		return
 	}
+	defer a.catchUp()
 	s := (*from)[n-1]
 	*from = (*from)[:n-1]
 	a.stopSeek()

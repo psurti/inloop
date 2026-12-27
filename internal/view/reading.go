@@ -482,6 +482,8 @@ func (a *App) readingKey(k string) bool {
 	switch k {
 	case "2", "3", "R":
 		a.msg = noRepo
+	case "C", "N", "P":
+		a.msg = notPull
 	case "n", "p":
 		if a.doc.list { // between its places
 			return false

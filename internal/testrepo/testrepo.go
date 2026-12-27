@@ -105,16 +105,20 @@ type Hub struct {
 	*Repo        // what the server holds
 	Mine   *Repo // the user's clone, with it as origin
 	folder string
+	told   map[int]bool // the pull requests with threads that a test has set
 }
 
 const script = `#!/bin/sh
 d=%q
-echo "$*" >> "$d/asked"
-case "$*" in
+all="$*"
+echo "$all" >> "$d/asked"
+case "$all" in
+*after=*) f="threads-${all##*after=}" ;;
 *review-requested*) f=waiting ;;
 "pr list"*) f=list ;;
 "pr view"*) f=one ;;
 "repo view"*) f=name ;;
+"api graphql"*) n="${all##*number=}"; f="threads-${n%%%% *}" ;;
 esac
 while [ -e "$d/$f.hang" ]; do sleep 0.02; done
 if [ -e "$d/$f.fail" ]; then cat "$d/$f.fail" >&2; exit "$(cat "$d/$f.status")"; fi
@@ -131,7 +135,7 @@ exec git upload-pack "$@"
 // NewHub puts the stand-in first in PATH. Its project is github.com/acme/app.
 func NewHub(t testing.TB) *Hub {
 	t.Helper()
-	h := &Hub{Repo: New(t), folder: t.TempDir()}
+	h := &Hub{Repo: New(t), folder: t.TempDir(), told: map[int]bool{}}
 	h.Mine = New(t)
 	h.Mine.Git("config", "url."+h.Dir+".insteadOf", "https://github.com/acme/app")
 	h.Mine.Git("remote", "add", "origin", "https://github.com/acme/app")
@@ -168,7 +172,8 @@ func (h *Hub) put(name, text string) {
 	}
 }
 
-// Answer sets what gh prints for "list", "waiting", "one" or "name".
+// Answer sets what gh prints for "list", "waiting", "one", "name" or
+// "threads-1", or for the threads after a cursor, as in "threads-abc".
 func (h *Hub) Answer(f, text string) {
 	h.T.Helper()
 	os.Remove(filepath.Join(h.folder, f+".fail"))
@@ -205,6 +210,9 @@ func (h *Hub) Asked() string {
 // Pull describes a pull request from a commit into the server's main branch.
 func (h *Hub) Pull(n int, title, head string) map[string]any {
 	h.T.Helper()
+	if !h.told[n] {
+		h.Answer(fmt.Sprint("threads-", n), h.ThreadsPage(head, ""))
+	}
 	return map[string]any{"number": n, "title": title, "author": map[string]any{"login": "octocat"}, "body": "What it does\r\nand why",
 		"url": fmt.Sprint("https://github.com/acme/app/pull/", n), "baseRefName": "main", "headRefName": fmt.Sprint("topic-", n),
 		"baseRefOid": h.Git("rev-parse", "main"), "headRefOid": head, "isDraft": false, "createdAt": "2026-12-01T10:00:00Z", "state": "OPEN"}
@@ -218,6 +226,42 @@ func (h *Hub) List(ps ...map[string]any) {
 		h.T.Fatal(err)
 	}
 	h.Answer("list", string(b))
+}
+
+// Threads makes gh answer with these threads for a version of a pull request.
+// Until then it has none.
+func (h *Hub) Threads(n int, head string, ts ...map[string]any) {
+	h.T.Helper()
+	h.told[n] = true
+	h.Answer(fmt.Sprint("threads-", n), h.ThreadsPage(head, "", ts...))
+}
+
+// ThreadsPage is the text of such an answer. With a next cursor, there are more.
+func (h *Hub) ThreadsPage(head, next string, ts ...map[string]any) string {
+	h.T.Helper()
+	if ts == nil {
+		ts = []map[string]any{}
+	}
+	b, err := json.Marshal(map[string]any{"data": map[string]any{"repository": map[string]any{"pullRequest": map[string]any{"headRefOid": head,
+		"reviewThreads": map[string]any{"pageInfo": map[string]any{"hasNextPage": next != "", "endCursor": next}, "nodes": ts}}}}})
+	if err != nil {
+		h.T.Fatal(err)
+	}
+	return string(b)
+}
+
+// Thread describes an unresolved thread on a line of the new text. Each
+// comment is an author, a colon and a text.
+func (h *Hub) Thread(path string, line int, comments ...string) map[string]any {
+	var cs []map[string]any
+	for i, c := range comments {
+		who, text, _ := strings.Cut(c, ":")
+		cs = append(cs, map[string]any{"author": map[string]any{"login": who}, "createdAt": fmt.Sprintf("2026-12-02T10:%02d:00Z", i), "body": text,
+			"url": fmt.Sprintf("https://github.com/acme/app/pull/1#%s-%d-%d", path, line, i), "state": "SUBMITTED", "isMinimized": false, "minimizedReason": nil,
+			"diffHunk": "@@ -1 +1 @@\n context\n+the earlier code"})
+	}
+	return map[string]any{"isResolved": false, "isOutdated": false, "subjectType": "LINE", "path": path, "diffSide": "RIGHT",
+		"startLine": nil, "line": line, "originalStartLine": nil, "originalLine": line, "comments": map[string]any{"totalCount": len(cs), "nodes": cs}}
 }
 
 // Topic commits files on a branch that leaves the server's main, or adds to it.

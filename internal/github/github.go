@@ -69,6 +69,7 @@ func (c *Client) gh(ctx context.Context, args ...string) ([]byte, error) {
 		return nil, errors.New("gh is not logged in to GitHub. Run gh auth login")
 	}
 	m, _, _ := strings.Cut(strings.TrimSpace(e.String()), "\n")
+	m = strings.TrimPrefix(m, "gh: ") // gh api says it itself
 	switch {
 	case strings.Contains(m, "none of the git remotes"), strings.Contains(m, "no git remotes"):
 		m = "this repository has no remote on GitHub"

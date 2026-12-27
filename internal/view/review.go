@@ -35,6 +35,8 @@ type reviewing struct {
 	net    context.Context
 	hangUp func()
 	late   func()       // shows what arrived during a search, once that closes
+	hush   func()       // ends the reading of comments, or nil
+	talkN  int          // goes up when comments are asked for
 	stop   func()       // ends the fetch for the one that is being opened
 	online atomic.Int32 // tasks that use the network
 }
@@ -103,7 +105,11 @@ func (a *App) readPulls() {
 					a.listErr, a.welcome.empty = err.Error(), err.Error()
 					a.notPulled(err.Error())
 				} else {
-					a.notPulled("The pull requests are not refreshed: " + err.Error())
+					what := "The pull requests"
+					if a.cmpDoc != nil {
+						what += " and their comments"
+					}
+					a.notPulled(what + " are not refreshed: " + err.Error())
 				}
 				return
 			}
@@ -211,19 +217,33 @@ func (a *App) renewPull() {
 					a.saidFresh()
 				}
 			case err != nil:
+				a.noNewTalk(err)
 				a.notPulled("The pull request is not refreshed: " + err.Error())
 			case state != "open":
+				a.cmpDoc.talk.closed = state
 				a.notPulled("This pull request has been " + state)
+				if !a.cmpDoc.talk.read {
+					a.readTalk(a.cmpDoc)
+				}
 			case c == nil:
+				a.cmpDoc.talk.closed = ""
 				a.fresh = nil // GitHub may be back at the version that is open
 				if a.pulled() {
 					a.saidFresh()
 				}
+				a.readTalk(a.cmpDoc)
 			default:
 				a.swapPull(pullDoc(p, c))
 			}
 		})
 	})
+}
+
+// catchUp shows a version that arrived while something else was on the screen.
+func (a *App) catchUp() {
+	if a.fresh != nil && !a.pulling && a.doc == a.cmpDoc {
+		a.swapPull(a.fresh)
+	}
 }
 
 // swapPull shows a new version of the open pull request, at the same line. If
@@ -232,7 +252,11 @@ func (a *App) swapPull(next *document) {
 	old := a.cmpDoc
 	a.pulling, a.fresh = true, nil
 	a.swap(&swap{old: old, next: next,
-		install: func() { a.cmp, a.cmpDoc = next.compare, next },
+		install: func() {
+			a.cmp, a.cmpDoc = next.compare, next
+			a.takeTalk(old, next)
+			a.readTalk(next)
+		},
 		left: func() {
 			if a.cmpDoc == old {
 				a.fresh = next
@@ -307,7 +331,10 @@ func (a *App) openPull(p github.Pull) {
 			a.back, a.ahead = nil, nil // they lead through another pull request
 			// The list may have been read again since the fetch began.
 			a.behind = !slices.Contains(a.pulls, p)
-			if a.behind && !a.pulling {
+			switch {
+			case !a.behind:
+				a.readTalk(d)
+			case !a.pulling: // the comments come with the newer version
 				a.renewPull()
 			}
 		}
@@ -319,10 +346,10 @@ func (a *App) openPull(p github.Pull) {
 const descriptionPath = "\x00description"
 
 func pullDoc(p github.Pull, c *git.Comparison) *document {
-	d := &document{title: "#" + strconv.Itoa(p.Number), compare: c, pull: &p}
+	d := &document{title: "#" + strconv.Itoa(p.Number), compare: c, pull: &p, talk: &talk{}}
 	head := "pull request #" + strconv.Itoa(p.Number) + "\nAuthor: " + p.Author +
 		"\nDate:   " + p.Created.Local().Format("Mon 2 Jan 2006, 15:04") + " (" + age(p.Created) + ")" +
-		"\nInto:   " + p.Base + " from " + p.Head + "\n" + p.URL + "\n"
+		"\nInto:   " + p.Base + " from " + p.Head + "\n" + p.URL + "\n" + totalRow + "being read\n"
 	if p.Draft {
 		head += "This is a draft.\n"
 	}

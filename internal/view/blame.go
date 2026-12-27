@@ -41,7 +41,7 @@ type blaming struct {
 	blames   map[oneSide]*blamed // for what is on the screen. A refresh can change them even if the text stays
 	asking   *asking             // nil if nobody waits for one
 	blameEnd chan struct{}       // closes when the git blame that was started last has ended
-	panel    *panel              // the message of a commit, if it is open
+	panel    *panel              // the message of a commit or the comments on a line, if it is open
 	resting  *oneSide            // where the cursor rests, until the time is up
 	restN    int
 }
@@ -74,7 +74,11 @@ func (a *App) atLine() (v oneSide, line int, ok bool) {
 // below it, calls this afterwards.
 func (a *App) watchLine() {
 	v, line, ok := a.atLine()
-	if p := a.panel; p != nil && (!ok || p.about != v || p.line != line) { // it was about another line
+	if p := a.panel; p != nil && p.talk != nil {
+		if a.none() || a.doc != p.talk.doc || a.here() != p.talk.at {
+			a.closePanel()
+		}
+	} else if p != nil && (!ok || p.about != v || p.line != line) { // it was about another line
 		a.closePanel()
 	}
 	switch {

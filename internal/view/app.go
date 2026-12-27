@@ -26,6 +26,7 @@ type document struct {
 	commit  *git.Commit     // nil for anything but a commit
 	compare *git.Comparison // nil for anything but a comparison
 	pull    *github.Pull    // the pull request that the comparison shows, or nil
+	talk    *talk           // what reviewers say about it. Not nil if pull is not
 	files   []*file
 	empty   string // shown when there are no files
 	head    string // the commit that uncommitted files are compared with, or ""
@@ -1049,6 +1050,15 @@ func (a *App) swap(w *swap, tries int) {
 	}
 	a.relayout(p, row)
 	a.count()
+	if g := a.goal; g != nil { // its file may have moved in the list
+		if k := to[g.file]; k >= 0 {
+			g.file = k
+			a.reach()
+		} else {
+			a.goal = nil
+			a.warn(old.files[g.file].Path + " is not listed any more")
+		}
+	}
 	a.swapped(w)
 }
 

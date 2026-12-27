@@ -4,7 +4,7 @@ usage: go build -tags zmdebug -o zm-debug . && python3 test/terminal/screens.py 
 import json,random,subprocess,sys
 from zm import *
 random.seed(7); tot=bad=0
-keys=['\x0e']*3+['\x16','\x1b[B','\x10','\x1b[5~','n','n','p',']','[','f','s','b','\r','e','E','c','\x1b[H','\x1b[F','\x1b[<65;60;10M','\x1b[<64;60;10M','\x1b[<0;60;12M\x1b[<0;60;12m','\x1b[<0;30;8M\x1b[<0;30;8m','/line\r','\x07','?','2','1','3','\r','}','{','m','z','r','t','T','v','v','\x1bv','\x1b>','\x1b[C','\x1b[C','\x1b[D','\x01','\x05','\x1bf','\x1bb','\x1b[1;3C','x','\t','\x1b[<0;38;9M\x1b[<32;55;9M\x1b[<0;55;9m']
+keys=['\x0e']*3+['\x16','\x1b[B','\x10','\x1b[5~','n','n','p',']','[','f','s','b','\r','e','E','c','\x1b[H','\x1b[F','\x1b[<65;60;10M','\x1b[<64;60;10M','\x1b[<0;60;12M\x1b[<0;60;12m','\x1b[<0;30;8M\x1b[<0;30;8m','/line\r','\x07','?','2','1','3','\r','}','{','m','z','r','t','T','v','v','\x1bv','\x1b>','\x1b[C','\x1b[C','\x1b[D','\x01','\x05','\x1bf','\x1bb','\x1b[1;3C','x','C','N','P','\t','\x1b[<0;38;9M\x1b[<32;55;9M\x1b[<0;55;9m']
 for repo in sys.argv[1:]:
   for apple in (True,False):
     for w,h in ((120,30),(200,50),(90,24)):
@@ -44,7 +44,11 @@ func main() {}
 '''
 def pr(n,title,base,head): return dict(number=n,title=title,author={'login':'octocat'},body=BODY,url=f'https://github.com/acme/app/pull/{n}',baseRefName='main',headRefName='topic',baseRefOid=base,headRefOid=head,isDraft=n==2,createdAt='2026-12-01T10:00:00Z')
 json.dump([pr(3,'Not here yet',ids[0],'1'*40),pr(2,'Wide \u65e5\u672c title',ids[1],ids[2]),pr(1,'First',ids[0],ids[1])],open(T+'/list','w'))
-tool('gh',f'case "$*" in *review-requested*) echo \'[{{"number":1}}]\';; *) cat {T}/list;; esac\n')
+def comment(text): return dict(author={'login':'octocat'},createdAt='2026-12-02T10:00:00Z',body=text,url='https://github.com/acme/app',state='SUBMITTED',isMinimized=False,diffHunk='@@\n+x')
+def thread(line,*texts): return dict(isResolved=False,isOutdated=False,subjectType='LINE',path='a.go',diffSide='RIGHT',line=line,originalLine=line,comments=dict(totalCount=len(texts),nodes=[comment(t) for t in texts]))
+WIDE='Why \u65e5\u672c \U0001f44d\U0001f3fd?\n\n<b>Bold</b> \x1b[2J \u2764\ufe0f\n\n```suggestion\n\tline\n```\n'
+json.dump(dict(data=dict(repository=dict(pullRequest=dict(headRefOid=ids[2],reviewThreads=dict(pageInfo=dict(hasNextPage=False,endCursor=None),nodes=[thread(1,WIDE,'A reply'),thread(9,*[WIDE]*9)]))))),open(T+'/threads','w'))
+tool('gh',f'case "$*" in "api graphql"*) cat {T}/threads;; *review-requested*) echo \'[{{"number":1}}]\';; *) cat {T}/list;; esac\n')
 tool('ssh',f'if (: </dev/tty) 2>/dev/null; then echo {ASK} >/dev/tty; read x </dev/tty; fi\necho "git@github.com: Permission denied (publickey)." >&2\nexit 255\n')
 for apple in (True,False):
   for w,h in ((120,30),(200,50)):
@@ -60,6 +64,9 @@ for apple in (True,False):
     see('\u25b8 Folded'); see('Name \u2502 Size')
     r.key('/Folded\r',.3); r.key('\r',.3); see('\u25be Folded'); see('In a list'); r.key('v',.3); see('<summary>'); r.key('v',.3); see('In a list')
     r.key('/func',.3); see('func main'); r.key('\x07',.3); r.key('\x1b[H',.3)
+    see('Comments: 2 unresolved'); r.key('N',.4); see('Comment 1 of 2'); r.key('C',.5); see('Suggested change'); see('A reply'); r.key('N',.5); see('Rows 1 to')
+    for k in ('\x16','\x16','\x1b[5~','s','C','\x1b[6~'): r.key(k,.3); see('a.go')
+    r.key('s',.3); r.key('\x1b[H',.3)
     r.key(']',.4); see('version 2'); r.key('1'); r.key('\r',.4); r.key('3',.4); see('version 2'); r.key('3',.3); see('First')
     r.key('\x07\x07q'); e=r.end(); bad+=len(wrong)
     if wrong or e: print('review',apple,w,h,'wrong',wrong,'exit',e); bad+=bool(e)

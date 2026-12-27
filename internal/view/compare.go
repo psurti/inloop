@@ -98,9 +98,7 @@ func (a *App) backToCompare() {
 		a.msg = "Refreshing"
 		a.refresh()
 	}
-	if a.fresh != nil && !a.pulling {
-		a.swapPull(a.fresh)
-	}
+	a.catchUp()
 }
 
 // keepCompare notes the reader's line before another document opens.

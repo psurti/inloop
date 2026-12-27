@@ -982,6 +982,11 @@ func (a *App) drawPageSide(f *Frame, x, y, w int, d *file, p *pageRows, side int
 			cs = (*all)[ln.Part]
 		}
 	}
+	a.drawSegs(f, x0, y, end, ln, part, text, base, cs, m, c.cur)
+}
+
+// drawSegs draws the text of one row of a page.
+func (a *App) drawSegs(f *Frame, x0, y, end int, ln *page.Line, part *page.Part, text string, base Style, cs []uint32, m matcher, cur bool) {
 	for _, g := range ln.Segs {
 		at := x0 + int(g.X)
 		stop := min(end, at+int(g.W))
@@ -995,7 +1000,7 @@ func (a *App) drawPageSide(f *Frame, x, y, w int, d *file, p *pageRows, side int
 			})
 			continue
 		}
-		a.drawText(f, at, y, stop, text, part, g, base, cs, m, c.cur)
+		a.drawText(f, at, y, stop, text, part, g, base, cs, m, cur)
 	}
 }
 

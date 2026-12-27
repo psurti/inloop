@@ -202,6 +202,12 @@ func (a *App) common(k string) bool {
 		a.resolveCurrent()
 	case "B":
 		a.showBlame()
+	case "C":
+		a.showTalk()
+	case "N":
+		a.nextTalk(1, false)
+	case "P":
+		a.nextTalk(-1, false)
 	case "v":
 		if !a.none() {
 			fi, _, _ := a.locate(a.cur)
@@ -489,6 +495,9 @@ func (a *App) Mouse(x, y int, b string) {
 	inSide := a.sideOn && x < sideW && inBody
 	switch b {
 	case "up", "down":
+		if a.scrollTalk(x, y, n) {
+			return
+		}
 		a.closePanel()
 		switch {
 		case a.help:

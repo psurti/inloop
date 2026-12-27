@@ -309,6 +309,11 @@ func (a *App) drawHead(f *Frame, x, y, w, fi int, c look) {
 		dir, name = d.Path[:i+1], d.Path[i+1:]
 	}
 	k = f.text(k, y, n, name, st)
+	if c := a.notedIn(d); c > 0 {
+		b := mut
+		b.FG = fgAccent
+		k = f.text(k+1, y, n, plural(c, "comment", "comments"), b)
+	}
 	extra := dir
 	if d.OldPath != d.Path {
 		extra = strings.TrimSpace(extra + "  from " + d.OldPath)
@@ -418,13 +423,28 @@ func (a *App) drawUnified(f *Frame, x, y, w int, d *file, r *vrow, in int, c loo
 	if in == 0 {
 		num := st
 		num.FG = fgMuted
+		o, n := 0, 0
 		if r.a >= 0 {
-			f.text(x, y, x+6, fmt.Sprintf("%5d", d.text.Number(r.unit, 0)), num)
+			o = d.text.Number(r.unit, 0)
 		}
 		if r.b >= 0 {
-			f.text(x+6, y, x+12, fmt.Sprintf("%5d", d.text.Number(r.unit, 1)), num)
+			n = d.text.Number(r.unit, 1)
+		}
+		noted := len(a.on(d, r.unit, r.a, r.b)) > 0
+		at, mark := x, x
+		if noted {
+			at, mark = markAt(x, gutterUni, o, n)
+		}
+		if o > 0 {
+			f.text(at, y, at+6, fmt.Sprintf("%5d", o), num)
+		}
+		if n > 0 {
+			f.text(at+6, y, x+12, fmt.Sprintf("%5d", n), num)
 		}
 		f.text(x+12, y, x+13, sign, num)
+		if noted {
+			drawMark(f, mark, y, st)
+		}
 	}
 	a.drawCode(f, x+gutterUni, y, a.cfg.width(r), d, r, l, side, in, st)
 }
@@ -484,8 +504,19 @@ func (a *App) drawSideCode(f *Frame, x, y, w int, d *file, r *vrow, l int32, sid
 		if c.cur && mine {
 			n.FG = fgAccent
 		}
-		f.text(x, y, x+6, fmt.Sprintf("%5d", d.text.Number(r.unit, side)), n)
+		l := [2]int32{-1, -1}
+		l[side] = r.line(side)
+		no := d.text.Number(r.unit, side)
+		noted := len(a.on(d, r.unit, l[0], l[1])) > 0
+		at, mark := x, x
+		if noted {
+			at, mark = markAt(x, gutter, no, 0)
+		}
+		f.text(at, y, x+6, fmt.Sprintf("%5d", no), n)
 		f.text(x+6, y, x+7, sign, n)
+		if noted {
+			drawMark(f, mark, y, st)
+		}
 	}
 	a.drawCode(f, x+gutter, y, a.cfg.width(r), d, r, l, side, in, st)
 }
@@ -822,6 +853,9 @@ func (a *App) helpLines() []help {
 			own = []help{{"Enter", "open the pull request"}, {"Y", "copy its address"}, {"\"review\"", "marks one that waits for your review"}}
 		}
 		return append(append(move, own...), both...)
+	}
+	if a.hub != nil {
+		both = append([]help{{"C", "the comments on the line"}, {"N  P", "next, previous unresolved comment"}}, both...)
 	}
 	return append(append(move, []help{
 		{"n  p", "next, previous change"}, {"]  [", "next, previous file"},

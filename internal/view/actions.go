@@ -85,6 +85,14 @@ func (a *App) copyLines() {
 func (a *App) copyName() {
 	f, _, _ := a.row(a.cur)
 	if f.message {
+		if c := a.checkHere(); c != nil {
+			if c.URL == "" {
+				a.msg = "GitHub gives no address for this check"
+				return
+			}
+			a.copy(c.URL, "Copied the check's address")
+			return
+		}
 		if p := a.doc.pull; p != nil {
 			a.copy(p.URL, "Copied the pull request's address")
 			return

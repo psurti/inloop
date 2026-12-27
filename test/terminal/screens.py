@@ -48,7 +48,9 @@ def comment(text): return dict(author={'login':'octocat'},createdAt='2026-12-02T
 def thread(line,*texts): return dict(isResolved=False,isOutdated=False,subjectType='LINE',path='a.go',diffSide='RIGHT',line=line,originalLine=line,comments=dict(totalCount=len(texts),nodes=[comment(t) for t in texts]))
 WIDE='Why \u65e5\u672c \U0001f44d\U0001f3fd?\n\n<b>Bold</b> \x1b[2J \u2764\ufe0f\n\n```suggestion\n\tline\n```\n'
 json.dump(dict(data=dict(repository=dict(pullRequest=dict(headRefOid=ids[2],reviewThreads=dict(pageInfo=dict(hasNextPage=False,endCursor=None),nodes=[thread(1,WIDE,'A reply'),thread(9,*[WIDE]*9)]))))),open(T+'/threads','w'))
-tool('gh',f'case "$*" in "api graphql"*) cat {T}/threads;; *review-requested*) echo \'[{{"number":1}}]\';; *) cat {T}/list;; esac\n')
+def run(name,result): return dict(name=name,conclusion=result,detailsUrl='https://github.com/acme/app',checkSuite=dict(databaseId=1,createdAt='2026-12-02T10:00:00Z',app={'name':'GitHub Actions'},workflowRun=dict(event='push',workflow={'name':'Tests'})))
+json.dump(dict(data=dict(repository=dict(object=dict(statusCheckRollup=dict(contexts=dict(pageInfo=dict(hasNextPage=False,endCursor=None),nodes=[run('\u65e5\u672c \U0001f44d\U0001f3fd \x1b[2J long '*9,'FAILURE'),run('Linux','CANCELLED'),run('Mac',None)])))))),open(T+'/checks','w'))
+tool('gh',f'case "$*" in *statusCheckRollup*) cat {T}/checks;; "api graphql"*) cat {T}/threads;; *review-requested*) echo \'[{{"number":1}}]\';; *) cat {T}/list;; esac\n')
 tool('ssh',f'if (: </dev/tty) 2>/dev/null; then echo {ASK} >/dev/tty; read x </dev/tty; fi\necho "git@github.com: Permission denied (publickey)." >&2\nexit 255\n')
 for apple in (True,False):
   for w,h in ((120,30),(200,50)):
@@ -64,7 +66,7 @@ for apple in (True,False):
     see('\u25b8 Folded'); see('Name \u2502 Size')
     r.key('/Folded\r',.3); r.key('\r',.3); see('\u25be Folded'); see('In a list'); r.key('v',.3); see('<summary>'); r.key('v',.3); see('In a list')
     r.key('/func',.3); see('func main'); r.key('\x07',.3); r.key('\x1b[H',.3)
-    see('Comments: 2 unresolved'); r.key('N',.4); see('Comment 1 of 2'); r.key('C',.5); see('Suggested change'); see('A reply'); r.key('N',.5); see('Rows 1 to')
+    see('Comments: 2 unresolved'); see('1 failed, 1 cancelled, 1 not finished at'); see('Tests / Linux'); r.key('N',.4); see('Comment 1 of 2'); r.key('C',.5); see('Suggested change'); see('A reply'); r.key('N',.5); see('Rows 1 to')
     for k in ('\x16','\x16','\x1b[5~','s','C','\x1b[6~'): r.key(k,.3); see('a.go')
     r.key('s',.3); r.key('\x1b[H',.3)
     r.key(']',.4); see('version 2'); r.key('1'); r.key('\r',.4); r.key('3',.4); see('version 2'); r.key('3',.3); see('First')

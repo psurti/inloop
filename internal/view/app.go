@@ -27,6 +27,7 @@ type document struct {
 	compare *git.Comparison // nil for anything but a comparison
 	pull    *github.Pull    // the pull request that the comparison shows, or nil
 	talk    *talk           // what reviewers say about it. Not nil if pull is not
+	checks  *checks         // whether its tests pass. The same
 	files   []*file
 	empty   string // shown when there are no files
 	head    string // the commit that uncommitted files are compared with, or ""
@@ -1020,9 +1021,6 @@ func (a *App) swap(w *swap, tries int) {
 	}
 	p, row := a.mark(), a.cur-a.top
 	old := a.doc
-	if a.searching {
-		a.home = follow(old, next, to, a.home)
-	}
 	hadPlace := !a.none()
 	from := a.heirs(next.files, to)
 	for i, f := range old.files {
@@ -1062,6 +1060,9 @@ func (a *App) swap(w *swap, tries int) {
 	a.unfold(a.searching)
 	if hadPlace {
 		p = follow(old, next, to, p)
+		if a.searching {
+			a.home = follow(old, next, to, a.home)
+		}
 	}
 	a.relayout(p, row)
 	a.count()

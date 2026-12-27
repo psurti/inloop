@@ -32,13 +32,15 @@ type reviewing struct {
 
 	welcome *document // what the main area shows before anything is opened
 
-	net    context.Context
-	hangUp func()
-	late   func()       // shows what arrived during a search, once that closes
-	hush   func()       // ends the reading of comments, or nil
-	talkN  int          // goes up when comments are asked for
-	stop   func()       // ends the fetch for the one that is being opened
-	online atomic.Int32 // tasks that use the network
+	net     context.Context
+	hangUp  func()
+	late    func()       // shows what arrived during a search, once that closes
+	hush    func()       // ends the reading of comments, or nil
+	talkN   int          // goes up when comments are asked for
+	uncheck func()       // ends the reading of checks, or nil
+	checkN  int          // goes up when checks are asked for
+	stop    func()       // ends the fetch for the one that is being opened
+	online  atomic.Int32 // tasks that use the network
 }
 
 // inPulls is true if the sidebar lists pull requests.
@@ -107,7 +109,7 @@ func (a *App) readPulls() {
 				} else {
 					what := "The pull requests"
 					if a.cmpDoc != nil {
-						what += " and their comments"
+						what += ", their comments and their checks"
 					}
 					a.notPulled(what + " are not refreshed: " + err.Error())
 				}
@@ -225,6 +227,7 @@ func (a *App) renewPull() {
 				if !a.cmpDoc.talk.read {
 					a.readTalk(a.cmpDoc)
 				}
+				a.readChecks(a.cmpDoc)
 			case c == nil:
 				a.cmpDoc.talk.closed = ""
 				a.fresh = nil // GitHub may be back at the version that is open
@@ -232,6 +235,7 @@ func (a *App) renewPull() {
 					a.saidFresh()
 				}
 				a.readTalk(a.cmpDoc)
+				a.readChecks(a.cmpDoc)
 			default:
 				a.swapPull(pullDoc(p, c))
 			}
@@ -256,6 +260,16 @@ func (a *App) swapPull(next *document) {
 			a.cmp, a.cmpDoc = next.compare, next
 			a.takeTalk(old, next)
 			a.readTalk(next)
+			a.takeChecks(old, next)
+			a.readChecks(next)
+			// The text at the top has other rows now. Stops in files use their line.
+			for _, way := range [][]stop{a.back, a.ahead} {
+				for i := range way {
+					if s := &way[i]; s.doc == old && s.at.file == 0 {
+						s.doc, s.at = next, follow(old, next, map[int]int{0: 0}, s.at)
+					}
+				}
+			}
 		},
 		left: func() {
 			if a.cmpDoc == old {
@@ -326,6 +340,7 @@ func (a *App) openPull(p github.Pull) {
 			a.back, a.ahead = nil, nil // they lead through another pull request
 			// The list may have been read again since the fetch began.
 			a.behind = !slices.Contains(a.pulls, p)
+			a.readChecks(d)
 			switch {
 			case !a.behind:
 				a.readTalk(d)
@@ -340,10 +355,10 @@ func (a *App) openPull(p github.Pull) {
 const descriptionPath = "\x00description"
 
 func pullDoc(p github.Pull, c *git.Comparison) *document {
-	d := &document{title: "#" + strconv.Itoa(p.Number), compare: c, pull: &p, talk: &talk{}}
+	d := &document{title: "#" + strconv.Itoa(p.Number), compare: c, pull: &p, talk: &talk{}, checks: &checks{rows: 1}}
 	head := "pull request #" + strconv.Itoa(p.Number) + "\nAuthor: " + p.Author +
 		"\nDate:   " + p.Created.Local().Format("Mon 2 Jan 2006, 15:04") + " (" + age(p.Created) + ")" +
-		"\nInto:   " + p.Base + " from " + p.Head + "\n" + p.URL + "\n" + totalRow + "being read\n"
+		"\nInto:   " + p.Base + " from " + p.Head + "\n" + p.URL + "\n" + totalRow + "being read\n" + d.checks.text()
 	if p.Draft {
 		head += "This is a draft.\n"
 	}

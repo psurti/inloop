@@ -370,7 +370,7 @@ func TestCommentsRefresh(t *testing.T) {
 	d.press("r").has("The comments are not refreshed: gh: HTTP 502")
 	same(true)
 	h.Fail("list", 1, "HTTP 502")
-	d.press("r").has("The pull requests and their comments are not refreshed")
+	d.press("r").has("The pull requests, their comments and their checks are not refreshed")
 	same(true)
 	h.List(h.Pull(1, "Another title", head)) // the same version in a new document
 	h.Fail("threads-1", 1, "HTTP 502")

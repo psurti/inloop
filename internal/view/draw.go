@@ -873,7 +873,7 @@ func (a *App) helpLines() []help {
 		{"Ctrl+C", "the same with d r i < > , and / forward"},
 		{"z", "only this file; again for all"},
 		{"m, or drag", "start selecting lines"}, {"y  Esc w", "copy the selected lines"},
-		{"Y", "copy the path or commit identifier"},
+		{"Y", "copy the path, identifier or address"},
 	}...), both...)
 }
 

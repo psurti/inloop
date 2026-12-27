@@ -33,6 +33,8 @@ installed and logged in:
     zm review
 
 Descriptions are shown as pages, with their HTML formatted. Enter opens a folded section.
+The text above says whether the tests and other checks pass, and names those that failed. `Y` on
+a name copies the address of its log.
 
 To read a file as it is now, inside or outside a repository:
 

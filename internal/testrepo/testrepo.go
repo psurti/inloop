@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -113,6 +114,8 @@ d=%q
 all="$*"
 echo "$all" >> "$d/asked"
 case "$all" in
+*statusCheckRollup*after=*) f="checks-${all##*after=}" ;;
+*statusCheckRollup*) c="${all##*commit=}"; f="checks-${c%%%% *}" ;;
 *after=*) f="threads-${all##*after=}" ;;
 *review-requested*) f=waiting ;;
 "pr list"*) f=list ;;
@@ -122,6 +125,7 @@ case "$all" in
 esac
 while [ -e "$d/$f.hang" ]; do sleep 0.02; done
 if [ -e "$d/$f.fail" ]; then cat "$d/$f.fail" >&2; exit "$(cat "$d/$f.status")"; fi
+case "$f" in checks-*) [ -e "$d/$f" ] || f=nochecks ;; esac
 cat "$d/$f"
 `
 
@@ -153,6 +157,7 @@ func NewHub(t testing.TB) *Hub {
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	h.Answer("list", "[]")
 	h.Answer("waiting", "[]")
+	h.Answer("nochecks", h.ChecksPage(""))
 	h.Answer("name", `{"url":"https://github.com/acme/app"}`)
 	return h
 }
@@ -262,6 +267,58 @@ func (h *Hub) Thread(path string, line int, comments ...string) map[string]any {
 	}
 	return map[string]any{"isResolved": false, "isOutdated": false, "subjectType": "LINE", "path": path, "diffSide": "RIGHT",
 		"startLine": nil, "line": line, "originalStartLine": nil, "originalLine": line, "comments": map[string]any{"totalCount": len(cs), "nodes": cs}}
+}
+
+// Checks makes gh answer with these checks for a commit. Until then it has none.
+func (h *Hub) Checks(head string, cs ...map[string]any) {
+	h.T.Helper()
+	h.Answer("checks-"+head, h.ChecksPage("", cs...))
+}
+
+// ChecksPage is the text of such an answer. With a next cursor, there are more.
+func (h *Hub) ChecksPage(next string, cs ...map[string]any) string {
+	h.T.Helper()
+	var u any
+	var suites []map[string]any
+	cs = slices.DeleteFunc(slices.Clone(cs), func(c map[string]any) bool {
+		if c["checkRuns"] == nil {
+			return false
+		}
+		suites = append(suites, c)
+		return true
+	})
+	if len(cs) > 0 {
+		u = map[string]any{"contexts": map[string]any{"pageInfo": map[string]any{"hasNextPage": next != "", "endCursor": next}, "nodes": cs}}
+	}
+	b, err := json.Marshal(map[string]any{"data": map[string]any{"repository": map[string]any{"object": map[string]any{"checkSuites": map[string]any{"nodes": suites}, "statusCheckRollup": u}}}})
+	if err != nil {
+		h.T.Fatal(err)
+	}
+	return string(b)
+}
+
+// Check describes a job of a workflow in GitHub Actions. suite counts how often
+// the workflow was started. Without a result it is not finished.
+func (h *Hub) Check(workflow, name string, suite int, result string) map[string]any {
+	var end any
+	if result != "" {
+		end = result
+	}
+	return map[string]any{"name": name, "conclusion": end, "startedAt": fmt.Sprintf("2026-12-02T10:%02d:00Z", suite), "detailsUrl": fmt.Sprintf("https://github.com/acme/app/actions/runs/%d/job/%s", suite, name),
+		"checkSuite": map[string]any{"databaseId": suite, "app": map[string]any{"name": "GitHub Actions"},
+			"workflowRun": map[string]any{"event": "pull_request", "workflow": map[string]any{"name": workflow}}}}
+}
+
+// Suite describes one start of a workflow, with the number of its jobs. GitHub
+// lists these beside the checks.
+func (h *Hub) Suite(workflow string, suite, jobs int, result string) map[string]any {
+	return map[string]any{"databaseId": suite, "conclusion": result, "createdAt": fmt.Sprintf("2026-12-02T10:%02d:00Z", suite), "checkRuns": map[string]any{"totalCount": jobs},
+		"workflowRun": map[string]any{"url": fmt.Sprint("https://github.com/acme/app/actions/runs/", suite), "event": "pull_request", "workflow": map[string]any{"name": workflow}}}
+}
+
+// Status describes the result that another service reports for a commit.
+func (h *Hub) Status(name, state, address string) map[string]any {
+	return map[string]any{"context": name, "state": state, "targetUrl": address}
 }
 
 // Topic commits files on a branch that leaves the server's main, or adds to it.

@@ -68,10 +68,25 @@ func (a *App) Close() []string {
 		time.Sleep(5 * time.Millisecond)
 	}
 	notes := a.dropTrees()
+	if a.repo.Hidden() {
+		notes = append(notes, a.dropCopy()...)
+	}
 	if a.sending {
 		notes = append(notes, "your comments were being sent. S in the pull request finds out what became of them")
 	}
 	return notes
+}
+
+// dropCopy removes the hidden copy of the project.
+func (a *App) dropCopy() []string {
+	left, err := a.repo.RemoveCopy()
+	switch {
+	case err != nil:
+		return []string{"the temporary copy of the project in " + left + " could not be removed: " + err.Error()}
+	case left != "":
+		return []string{"your work is in the temporary copy of the project, so it was kept. Delete " + left + " when you no longer need it"}
+	}
+	return nil
 }
 
 // newAsk starts to open something. It replaces whatever was still on its way.
@@ -85,12 +100,41 @@ func (a *App) newAsk() int {
 	return a.asked
 }
 
+const noClone = "Without a clone of the project, zm shows only its pull requests"
+
 func (a *App) startReview() {
 	a.started = true
 	a.welcome = &document{empty: "Choose a pull request, and press Enter"}
 	a.open(a.welcome)
 	a.setTab(tabCompare)
 	a.readPulls()
+	if a.hooks.Pull != 0 {
+		a.openNumber(a.hooks.Pull)
+	}
+}
+
+// openNumber opens a pull request that need not be in the list.
+func (a *App) openNumber(n int) {
+	asked := a.newAsk()
+	ctx, stop := context.WithCancel(a.net)
+	a.opening, a.getting, a.stop = true, n, stop
+	a.leaveSide()
+	a.overNet(func() {
+		defer stop()
+		p, _, err := a.hub.One(ctx, "https://"+a.hub.Project+"/pull/"+strconv.Itoa(n))
+		a.arrive(func() {
+			if asked != a.asked {
+				return
+			}
+			a.opening, a.getting = false, 0
+			if err != nil {
+				a.warn(err.Error())
+				a.setTab(tabCompare)
+				return
+			}
+			a.openPull(p) // and once the list is there, it says if this one is closed
+		})
+	})
 }
 
 // readPulls reads the list, and then a new version of the open pull request.
@@ -298,6 +342,9 @@ func (a *App) swapPull(next *document) {
 // readPull fetches the commits of a pull request, and lists its files. The
 // comparison is with the common ancestor, as on GitHub.
 func (a *App) readPull(ctx context.Context, p github.Pull) (*git.Comparison, error) {
+	if a.repo.Hidden() {
+		return a.readLight(ctx, p)
+	}
 	if !a.repo.Has(p.BaseID, p.HeadID) {
 		remote, err := a.repo.RemoteFor(p.Project(), func(s string) string { return a.hub.Name(ctx, s) })
 		if err != nil {
@@ -320,6 +367,28 @@ func (a *App) readPull(ctx context.Context, p github.Pull) (*git.Comparison, err
 	return c, a.repo.Compare(c)
 }
 
+// readLight does the same in a hidden copy. It fetches only the two commits
+// that are compared, and asks GitHub for the older one.
+func (a *App) readLight(ctx context.Context, p github.Pull) (*git.Comparison, error) {
+	base, err := a.hub.Common(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	if !a.repo.Has(base, p.HeadID) {
+		if err := a.repo.Fetch(ctx, "origin", base, p.HeadID); err != nil {
+			return nil, err
+		}
+	}
+	if err := a.repo.Ready(ctx, base, p.HeadID); err != nil {
+		return nil, err
+	}
+	c, err := a.repo.Resolve(git.Question{Dir: a.repo.Top, Revisions: []string{base, p.HeadID}})
+	if err != nil {
+		return nil, err
+	}
+	return c, a.repo.Compare(c)
+}
+
 // openPull fetches a pull request and shows it.
 func (a *App) openPull(p github.Pull) {
 	if a.cmpDoc != nil && a.cmpDoc.pull.Number == p.Number {
@@ -328,6 +397,11 @@ func (a *App) openPull(p github.Pull) {
 	}
 	if a.getting == p.Number {
 		return
+	}
+	a.stopHistory()
+	if a.repo.Hidden() {
+		a.stopBlame() // the fetch would wait for these
+		a.stopSeek()
 	}
 	asked := a.newAsk()
 	ctx, stop := context.WithCancel(a.net)

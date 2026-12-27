@@ -2,6 +2,7 @@ package view
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -145,6 +146,8 @@ func (a *App) drawBottom(f *Frame) {
 		} else if a.cmpAsked == a.asked && a.cmpDoc == nil && a.cmp != nil {
 			msg = "Reading the comparison"
 		}
+	case a.digging != nil:
+		msg = noHistory
 	case a.pick != nil:
 		from, to := a.picked()
 		msg = "Selecting " + plural(to-from+1, "row", "rows") + ". y copies, Ctrl+G stops"
@@ -672,7 +675,7 @@ func (a *App) drawSide(f *Frame) {
 	at := a.tabAt()
 	third := "3 Compare"
 	if a.hub != nil {
-		if third = "3 Pull Requests"; len(third)+1 > w-1-at[2] {
+		if third = "3 Pull Requests"; len(third)+1 > w-1-at[len(at)-2] {
 			third = "3 PRs"
 		}
 	}
@@ -680,9 +683,12 @@ func (a *App) drawSide(f *Frame) {
 	if a.reading() {
 		names = []string{"1 Files"}
 	}
+	if a.repo.Hidden() {
+		names = names[2:]
+	}
 	for i, name := range names[:len(at)-1] {
 		st := stMuted
-		if a.tab == i+1 || a.reading() {
+		if a.tab == i+1 || len(names) == 1 {
 			st = Style{FG: fgText, BG: bgSel, Bold: true, Mark: Current}
 		}
 		n := at[i+1] - at[i]
@@ -848,6 +854,9 @@ func (a *App) helpLines() []help {
 		{"R", "resolve the conflicts of a file"},
 		{"t", "colours: tree-sitter or TextMate"}, {"T", "theme: One Dark or One Light"}, {"r", "refresh"},
 		{"Esc  Ctrl+G", "close what is open"}, {"?", "this help"}, {"q", "quit"},
+	}
+	if a.repo.Hidden() {
+		both = slices.DeleteFunc(both, func(h help) bool { return h.keys == "1  2" || h.keys == "R" })
 	}
 	if a.sideFocus {
 		own := []help{{"Enter", "open the entry"}, {"o  Esc Enter", "open the file in your editor"}, {"Y", "copy the path or commit identifier"}}

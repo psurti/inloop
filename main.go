@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime/debug"
 	"slices"
@@ -29,7 +30,7 @@ current folder. It changes a file only when you resolve its merge conflicts.
 usage: zm                                      uncommitted changes and history
        zm -r REVISION [-- PATH...]             a commit and the working files
        zm -r REVISION REVISION [-- PATH...]    two commits
-       zm review                               the open pull requests on GitHub
+       zm review [ADDRESS]                     the open pull requests on GitHub
        zm PATH                                 a file, or the files of a folder
        zm FILE:LINE[:COLUMN]                   a file at a line
 
@@ -45,6 +46,11 @@ that you open. It creates no branch. It sends only comments that you write there
 after you confirm a list of them. To follow names through the code, or to open a file
 in the editor, it checks out the pull request in a temporary worktree, and removes that
 when it ends.
+
+zm review https://github.com/owner/name shows those of any project, and an address that
+ends in /pull/7 opens that one. Unless the current folder is in a clone of the project, zm
+downloads the files of a pull request to a temporary copy when you open it, and the history
+when you first press B. It removes the copy when it ends, unless you changed something there.
 
 zm PATH shows a file as it is now, inside or outside a repository, and Markdown as a
 page. It shows no changes. For a file called review, type zm ./review, because zm review
@@ -99,6 +105,7 @@ func run() int {
 		return 2
 	}
 	review := false
+	var place *github.Address // of the project to review, or nil for that of the current folder
 	var read *files.Target
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
@@ -109,8 +116,15 @@ func run() int {
 			}
 			ask = &q
 		case "review":
-			if len(os.Args) > 2 {
-				return wrong(errors.New("review takes no other words"))
+			if len(os.Args) > 3 {
+				return wrong(errors.New("review takes only one address"))
+			}
+			if len(os.Args) == 3 {
+				p, err := github.ParseAddress(os.Args[2])
+				if err != nil {
+					return wrong(err)
+				}
+				place = &p
 			}
 			review = true
 		case "-h", "--help", "help":
@@ -145,7 +159,8 @@ func run() int {
 		if dir, err = os.Getwd(); err != nil {
 			return fail(err)
 		}
-		if repo, err = git.Open(ctx, dir); err != nil {
+		// By its address, a project can be read from any folder.
+		if repo, err = git.Open(ctx, dir); err != nil && (place == nil || err == git.ErrNoGit) {
 			return fail(err)
 		}
 	}
@@ -157,11 +172,20 @@ func run() int {
 		}
 	}
 	var hub *github.Client
+	number := 0
 	if review {
-		if hub, err = github.New(repo.Top); err != nil {
+		if hub, err = github.New(dir); err != nil {
 			return wrong(err)
 		}
+		if place != nil {
+			hub.Project, number = place.Project(), place.Number
+			if repo, err = source(ctx, repo, place); err != nil {
+				return fail(err)
+			}
+		}
+		hub.Dir = repo.Top
 	}
+	go git.SweepCopies(ctx, cache("projects"))
 	wake := make(chan struct{}, 1)
 	a := view.New(repo, loadEngine(), view.Hooks{
 		Wake: func() {
@@ -177,9 +201,10 @@ func run() int {
 		Mono:       os.Getenv("NO_COLOR") != "",
 		Helper:     page.NewHelper(ctx),
 		Support:    support(),
-		Trees:      trees(),
+		Trees:      cache("worktrees"),
 		Compare:    cmp,
 		Review:     hub,
+		Pull:       number,
 		Read:       read,
 	})
 	defer func() {
@@ -232,14 +257,40 @@ func support() string {
 	return filepath.Join(d, "zm")
 }
 
-// trees is the folder for temporary worktrees. Backups and searches of the
-// computer leave it out.
-func trees() string {
+// source gives the repository for the pull requests of a project: the one of
+// the current folder if it is a clone of the project, or else a hidden copy.
+func source(ctx context.Context, here *git.Repo, p *github.Address) (*git.Repo, error) {
+	if here != nil {
+		if _, err := here.RemoteFor(p.Project(), nil); err == nil {
+			return here, nil
+		}
+	}
+	below := cache("projects")
+	if below == "" {
+		return nil, errors.New("zm found no folder for a temporary copy of the project")
+	}
+	gh, err := exec.LookPath("gh")
+	if err != nil {
+		return nil, github.ErrNoGh
+	}
+	r, err := git.NewCopy(ctx, below, p.URL(), gh)
+	if err != nil {
+		return nil, fmt.Errorf("the temporary copy of the project cannot be made: %w", err)
+	}
+	for _, s := range git.Strays { // for language servers and the editor
+		os.Unsetenv(s)
+	}
+	return r, nil
+}
+
+// cache is a folder for temporary worktrees or copies. Backups and searches of
+// the computer leave it out.
+func cache(name string) string {
 	d, err := os.UserCacheDir()
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(d, "zm", "worktrees")
+	return filepath.Join(d, "zm", name)
 }
 
 func loadEngine() colour.Engine {

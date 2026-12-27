@@ -75,6 +75,28 @@ for apple in (True,False):
     r.key('\x07\x07q'); e=r.end(); bad+=len(wrong)
     if wrong or e: print('review',apple,w,h,'wrong',wrong,'exit',e); bad+=bool(e)
 
+# zm review ADDRESS, in a folder that is not in a repository. git reads the project from R.
+F=os.path.realpath(tempfile.mkdtemp()); C=F+'/home'; os.mkdir(C)
+open(T+'/global','w').write(f'[url "{R}"]\n\tinsteadOf = https://github.com/acme/app\n')
+json.dump(dict(pr(1,'First',ids[0],ids[1]),state='OPEN'),open(T+'/one','w'))
+tool('gh',f'case "$*" in *statusCheckRollup*) cat {T}/checks;; *"/compare/"*) echo {ids[0]};; "api graphql"*) cat {T}/threads;; *review-requested*) echo \'[]\';; "pr view"*) cat {T}/one;; *) cat {T}/list;; esac\n')
+git('config','uploadpack.allowAnySHA1InWant','true'); git('config','uploadpack.allowFilter','true')
+for apple in (True,False):
+  for w,h in ((120,30),(200,50)):
+    for end in ('','/pull/1/files'):
+      r=Z(F,w,h,apple,env=dict(PATH=B+':'+os.environ['PATH'],HOME=C,GIT_EDITOR=B+'/editor',GIT_CONFIG_GLOBAL=T+'/global'),args=('review','https://github.com/acme/app'+end)); wrong=[]
+      if not r.ready(): wrong.append('not ready')
+      r.read(1)
+      if not end: see('Not here yet'); r.key('\x0e'); r.key('\r',1)
+      see('Name \u2502 Size')
+      for k in ('1','2','R'): r.key(k,.2); see('Without a clone')
+      r.key(']',.4); see('a.go'); r.key('a',1); see('1 not sent'); r.key('3',.3); see('3 P')
+      for i in range(30):
+        k=random.choice(keys); r.key(k,.02); b=r.check(); tot+=1
+        if b: wrong.append((i,repr(k),b[:2]))
+      r.key('\x07\x07\x07q'); e=r.end(); left=os.listdir(C+'/Library/Caches/zm/projects'); bad+=len(wrong)+bool(e)+len(left)
+      if wrong or e or left: print('address',end,apple,w,h,'wrong',wrong[:3],'exit',e,'left',left)
+
 # zm PATH, in a folder that is not in a repository.
 F=os.path.realpath(tempfile.mkdtemp()); os.mkdir(F+'/sub')
 open(F+'/README.md','w').write('# Notes \u65e5\u672c\n\nSome *words* and a \U0001f44d.\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n'+'More text to read here.\n\n'*40)

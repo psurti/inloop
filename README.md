@@ -26,11 +26,19 @@ To compare commits, branches or tags, name them as for `git diff`:
 To read the open pull requests of a project on GitHub, with [gh](https://cli.github.com)
 installed and logged in:
 
-    zm review
+    zm review                                         # of the current folder's project
+    zm review https://github.com/owner/name           # of any project, without a clone
+    zm review https://github.com/owner/name/pull/7    # and open that one
 
 Descriptions are shown as pages, with their HTML formatted. Enter opens a folded section.
 The text above says whether the tests and other checks pass, and names those that failed. `Y` on
 a name copies the address of its log.
+
+With an address, zm uses the current folder if it is in a clone of that project. Otherwise it
+downloads the files of the pull request to a temporary copy, and removes the copy when it
+ends, unless you changed something in it. The first `B` downloads the project's history, which
+can take a while for a large project. There are no changes or history to list then, and zm asks
+before it starts a language server. Comments that you have not sent stay on this computer, as in a clone.
 
 To read a file as it is now, inside or outside a repository:
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"math/rand"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -298,6 +299,51 @@ func TestRemoteFor(t *testing.T) {
 		})
 		if got != x.name || (err == nil) != (x.name != "") || err != nil && !strings.Contains(err.Error(), want) || strings.Join(asked, " ") != x.asked {
 			t.Errorf("%s: %q %v, asked %v", x.remotes, got, err, asked)
+		}
+	}
+}
+
+// git checks a large project without a word once it is here. Before that,
+// silence means that the connection is dead.
+func TestFetchSilence(t *testing.T) {
+	h, base, head := hub(t)
+	defer func(d time.Duration) { stall = d }(stall)
+	stall = time.Second
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	for _, x := range []struct{ last, err string }{
+		{"Receiving objects: 100% (7/7), 485 bytes | 485.00 KiB/s, done.", ""},
+		{"Receiving objects: 100% (7/7)", "has not answered"},
+		{"remote: Compressing objects: 100% (4/4), done.        ", "has not answered"},
+	} {
+		s := "#!/bin/sh\ncase \"$*\" in *' fetch '*) echo '" + x.last + "' >&2; sleep 2;; esac\nexec '" + real + "' \"$@\"\n"
+		if err := os.WriteFile(filepath.Join(bin, "git"), []byte(s), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		r := open(t, h.Mine.Dir)
+		t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+		err := r.Fetch(context.Background(), "origin", base, head)
+		if (err == nil) != (x.err == "") || err != nil && !strings.Contains(err.Error(), x.err) {
+			t.Errorf("%s: %v", x.last, err)
+		}
+	}
+}
+
+// By an address, only a remote on the same host is certain to be the project.
+func TestRemoteOnSameHost(t *testing.T) {
+	g := testrepo.New(t)
+	r := open(t, g.Dir)
+	for a, ok := range map[string]bool{
+		"https://github.com/acme/app": true, "git@github.com:Acme/App.git": true, "ssh://git@github.com/acme/app": true,
+		"git@gitlab.com:acme/app": false, "work:acme/app": false, "https://github.com/me/app": false,
+	} {
+		g.Try("remote", "remove", "up")
+		g.Git("remote", "add", "up", a)
+		if n, err := r.RemoteFor("github.com/acme/app", nil); (err == nil) != ok || ok && n != "up" {
+			t.Errorf("%s: %q %v", a, n, err)
 		}
 	}
 }

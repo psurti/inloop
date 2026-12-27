@@ -13,16 +13,20 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
 // Most is the number of pull requests that List gives at most.
 const Most = 100
 
-// Client asks about the repository in a folder.
+// Client asks about the repository in a folder, or about a project by its name.
 type Client struct {
-	Dir   string
-	Limit time.Duration // for one answer
+	Dir     string
+	Project string        // such as "github.com/owner/name", or "" for that of the folder
+	Limit   time.Duration // for one answer
+
+	bases sync.Map // what Base has answered
 }
 
 // Pull is one pull request.
@@ -45,7 +49,7 @@ func New(dir string) (*Client, error) {
 	if _, err := exec.LookPath("gh"); err != nil {
 		return nil, ErrNoGh
 	}
-	return &Client{dir, 30 * time.Second}, nil
+	return &Client{Dir: dir, Limit: 30 * time.Second}, nil
 }
 
 func (c *Client) gh(ctx context.Context, args ...string) ([]byte, error) {
@@ -66,6 +70,9 @@ func (c *Client) run(ctx context.Context, in []byte, args ...string) ([]byte, er
 	x.Env = append(os.Environ(), "GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1", "NO_COLOR=1", "CLICOLOR_FORCE=0", "GH_FORCE_TTY=")
 	if in != nil {
 		x.Stdin = bytes.NewReader(in)
+	}
+	if c.Project != "" {
+		x.Env = append(x.Env, "GH_REPO="+c.Project)
 	}
 	var e bytes.Buffer
 	x.Stderr = &e
@@ -183,11 +190,38 @@ func (c *Client) One(ctx context.Context, address string) (p Pull, state string,
 	return p, strings.ToLower(a.State), err
 }
 
+// Common gives the newest commit that a pull request and its target share. A
+// repository without the history cannot tell.
+func (c *Client) Common(ctx context.Context, p Pull) (string, error) {
+	between := p.BaseID + "..." + p.HeadID
+	if id, ok := c.bases.Load(between); ok {
+		return id.(string), nil
+	}
+	host, path, _ := strings.Cut(p.Project(), "/")
+	if path == "" {
+		return "", errors.New("the pull request has no usable address")
+	}
+	// The first page would hold all changes.
+	b, err := c.gh(ctx, "api", "repos/"+path+"/compare/"+between+"?per_page=1&page=2", "--hostname", host, "--jq", ".merge_base_commit.sha")
+	if err != nil {
+		return "", err
+	}
+	id := strings.TrimSpace(string(b))
+	if !isID(id) { // it becomes an argument of git
+		return "", fmt.Errorf("gh gave %q as the common commit of pull request %d and its target", id, p.Number)
+	}
+	c.bases.Store(between, id)
+	return id, nil
+}
+
 // Name gives the present name of a project, such as "github.com/owner/name",
 // which can differ from the one it is asked about. Without a project, it is that
-// of the folder. It is "" if not known.
+// of the client. It is "" if not known.
 func (c *Client) Name(ctx context.Context, project string) string {
 	args := []string{"repo", "view", "--json", "url"}
+	if project == "" {
+		project = c.Project // gh repo view does not read GH_REPO
+	}
 	if project != "" {
 		args = append(args, project)
 	}

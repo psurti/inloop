@@ -23,6 +23,7 @@ var errChanged = errors.New("the file changed while it was being read. Press r t
 // compared with the working files. For staged files, base is the commit that
 // they were listed against, or "" for the current one.
 func (r *Repo) Load(base, commit string, fs []*doc.File) []Loaded {
+	r = r.at(commit)
 	res := make([]Loaded, len(fs))
 	if len(fs) == 0 {
 		return res

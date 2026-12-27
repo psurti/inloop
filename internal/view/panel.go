@@ -62,6 +62,16 @@ func (a *App) showBlame() {
 		}
 		return
 	}
+	if b := a.blames[v]; (b == nil || b.err != nil) && a.coming() {
+		return
+	}
+	if a.cut() {
+		a.getHistory(v, line)
+		return
+	}
+	if b := a.blames[v]; b != nil && b.err != nil && a.repo.Hidden() { // the network may be back
+		delete(a.blames, v)
+	}
 	if a.blames[v] == nil && !a.settled(v) {
 		a.msg = "The repository is still being read"
 		return
@@ -190,9 +200,17 @@ func (a *App) openOrigin() {
 	a.closePanel()
 	a.newAsk() // a commit that is still loading must not replace it
 	a.opening = false
-	_, n, _ := a.seek("Opening the commit " + at.From.Short + ". Ctrl+G stops")
-	a.background(func() {
-		c, err := a.repo.Commit(at.From.ID)
+	ctx, n, _ := a.seek("Opening the commit " + at.From.Short + ". Ctrl+G stops")
+	run := a.background
+	if a.repo.Hidden() { // it may lack the files of the commit
+		run = a.overNet
+	}
+	run(func() {
+		var c *git.Commit
+		err := a.repo.Ready(ctx, "", at.From.ID)
+		if err == nil {
+			c, err = a.repo.Commit(at.From.ID)
+		}
 		a.found(n, func() {
 			if err != nil {
 				a.warn(err.Error())

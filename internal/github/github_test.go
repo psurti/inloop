@@ -76,6 +76,13 @@ func TestList(t *testing.T) {
 	if s := c.Name(ctx, "github.com/acme/app"); s != "github.com/new/name" {
 		t.Error(s)
 	}
+	c.Name(ctx, "")
+	c.Project = "github.com/acme/app"
+	c.Name(ctx, "")
+	if s := h.Asked(); !strings.HasSuffix(strings.TrimSpace(s), "repo view --json url\nrepo view --json url github.com/acme/app") {
+		t.Error(s)
+	}
+	c.Project = ""
 	h.Fail("name", 1, "no")
 	if s := c.Name(ctx, "github.com/acme/app"); s != "" {
 		t.Error(s)
@@ -123,6 +130,40 @@ func TestFailures(t *testing.T) {
 
 	t.Setenv("PATH", t.TempDir())
 	if _, err := New(h.Dir); !errors.Is(err, ErrNoGh) {
+		t.Error(err)
+	}
+}
+
+func TestCommon(t *testing.T) {
+	h, c := client(t)
+	base := h.Git("rev-parse", "main")
+	head := h.Topic("topic", map[string]string{"b": "1\n"})
+	h.Write("c", "1\n")
+	p := Pull{Number: 7, URL: "https://github.com/acme/app/pull/7", BaseID: h.Commit("later"), HeadID: head}
+	for range 2 { // the second answer is known already
+		if id, err := c.Common(context.Background(), p); id != base || err != nil {
+			t.Error(id, err)
+		}
+	}
+	want := "api repos/acme/app/compare/" + p.BaseID + "..." + head + "?per_page=1&page=2 --hostname github.com --jq .merge_base_commit.sha\n"
+	if s := h.Asked(); s != want {
+		t.Errorf("gh was asked %q", s)
+	}
+	h.Answer("common", base)
+	p.URL = "https://example.org/a/b/pull/7"
+	p.HeadID = strings.Repeat("a", 40)
+	if _, err := c.Common(context.Background(), p); err != nil || !strings.Contains(h.Asked(), "repos/a/b/compare/") || !strings.Contains(h.Asked(), "--hostname example.org ") {
+		t.Error(h.Asked(), err)
+	}
+	p.HeadID = strings.Repeat("b", 40)
+	for _, s := range []string{"null", "", "--upload-pack=x"} {
+		h.Answer("common", s)
+		if id, err := c.Common(context.Background(), p); err == nil {
+			t.Errorf("%q gives %q", s, id)
+		}
+	}
+	h.Fail("common", 1, "gh: No common ancestor between a and b. (HTTP 404)")
+	if _, err := c.Common(context.Background(), p); err == nil || err.Error() != "gh: No common ancestor between a and b. (HTTP 404)" {
 		t.Error(err)
 	}
 }

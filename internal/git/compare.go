@@ -168,7 +168,7 @@ func (r *Repo) Compare(c *Comparison) error {
 	if c.Commit != "" {
 		a = append(a, c.Commit)
 	}
-	fs, err := r.list(c.Dir, doc.InCommit, append(append(a, "--"), c.Paths...)...)
+	fs, err := r.at(c.Commit).list(c.Dir, doc.InCommit, append(append(a, "--"), c.Paths...)...)
 	if err != nil {
 		return err
 	}

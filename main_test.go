@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"zm/internal/git"
+	"zm/internal/github"
 	"zm/internal/testrepo"
 	"zm/internal/view"
 )
@@ -57,9 +59,10 @@ func TestMistakes(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin)
+	t.Setenv("HOME", t.TempDir())
 	args, out := os.Args, os.Stderr
 	defer func() { os.Args, os.Stderr = args, out }()
-	for _, in := range []string{"-r", "-r nosuch", "-r a", "-r HEAD HEAD HEAD", "-r HEAD:a", "-r HEAD -- ../x", "HEAD", "-x", "review x", "review -r HEAD", "review", "a b", "-- a b", "--", "none.md", "-- -x", "/dev/null", "-", "a:0", "a:1:0", ".:3", "none:3", "none:3:4"} {
+	for _, in := range []string{"-r", "-r nosuch", "-r a", "-r HEAD HEAD HEAD", "-r HEAD:a", "-r HEAD -- ../x", "HEAD", "-x", "review x", "review -r HEAD", "review", "review https://github.com/a/b", "review https://github.com/a/b c", "review https://github.com/a", "review git@github.com:a/b", "a b", "-- a b", "--", "none.md", "-- -x", "/dev/null", "-", "a:0", "a:1:0", ".:3", "none:3", "none:3:4"} {
 		f, err := os.CreateTemp(t.TempDir(), "")
 		if err != nil {
 			t.Fatal(err)
@@ -70,6 +73,9 @@ func TestMistakes(t *testing.T) {
 		if n != 2 || (strings.HasPrefix(in, "-r") || strings.HasPrefix(in, "review") || in != "-" && in != "-x") && strings.Count(string(b), "\n") != 1 || !strings.HasPrefix(string(b), "zm") {
 			t.Errorf("%s: status %d, %s", in, n, b)
 		}
+	}
+	if es, _ := os.ReadDir(cache("projects")); len(es) != 0 {
+		t.Error("a copy is left", es)
 	}
 }
 
@@ -108,5 +114,58 @@ func TestThemeIsRemembered(t *testing.T) {
 		if loadTheme() != want {
 			t.Errorf("%q does not give %s", text, want.Name)
 		}
+	}
+}
+
+// By its address, a project is read from the user's clone or from a hidden copy.
+func TestSource(t *testing.T) {
+	h := testrepo.NewHub(t)
+	t.Setenv("HOME", t.TempDir()) // which holds the cache
+	at := github.Address{Host: "github.com", Owner: "acme", Name: "app"}
+	with := func(remotes ...string) string {
+		g := testrepo.New(t)
+		for i := 0; i < len(remotes); i += 2 {
+			g.Git("remote", "add", remotes[i], remotes[i+1])
+		}
+		return g.Dir
+	}
+	bare, broken := t.TempDir(), t.TempDir()
+	h.Git("init", "-q", "--bare", bare)
+	os.WriteFile(filepath.Join(broken, ".git"), []byte("gitdir: /nowhere\n"), 0o644)
+	for name, x := range map[string]struct {
+		dir   string
+		clone bool
+	}{
+		"origin":        {h.Mine.Dir, true},
+		"upstream":      {with("origin", "git@github.com:me/app", "upstream", "git@github.com:acme/app"), true},
+		"another":       {with("origin", "https://github.com/me/other"), false},
+		"another host":  {with("origin", "git@gitlab.com:acme/app"), false},
+		"ssh alias":     {with("origin", "work:acme/app"), false},
+		"no repository": {t.TempDir(), false},
+		"bare":          {bare, false},
+		"broken":        {broken, false},
+	} {
+		here, _ := git.Open(t.Context(), x.dir)
+		t.Setenv("GIT_PREFIX", "elsewhere/") // of those that zm removes, one that does no harm in a clone
+		r, err := source(t.Context(), here, &at)
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		if r.Hidden() == x.clone {
+			t.Errorf("%s: hidden %v", name, r.Hidden())
+		}
+		if _, stays := os.LookupEnv("GIT_PREFIX"); stays != x.clone {
+			t.Errorf("%s: GIT_PREFIX stays %v", name, stays)
+		}
+		os.Unsetenv("GIT_PREFIX")
+		if r.Hidden() {
+			if !strings.Contains(r.Top, "/Library/Caches/zm/projects/") {
+				t.Error(name, r.Top)
+			}
+			r.RemoveCopy()
+		}
+	}
+	if es, _ := os.ReadDir(cache("projects")); len(es) != 0 {
+		t.Error(es)
 	}
 }

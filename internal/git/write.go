@@ -15,9 +15,10 @@ import (
 	"time"
 )
 
-// Stage, Remove and Fetch are the only functions that change a repository.
-// Only the package resolve may call the first two. Fetch adds objects, and
-// touches no branch, tag, setting or file.
+// Stage, Remove and Fetch are the only functions that change the user's
+// repository. Only the package resolve may call the first two. Fetch adds
+// objects, and touches no branch, tag, setting or file. In a hidden copy, which
+// is zm's own, it also makes references.
 
 // Stage records the working file, and with it that its conflict is resolved.
 func (r *Repo) Stage(path string) error {
@@ -86,25 +87,42 @@ func (r *Repo) Has(ids ...string) bool {
 // stall is how long a fetch may go on without any sign of progress.
 var stall = 30 * time.Second
 
-// Fetch gets commits from a remote.
+// Fetch gets commits from a remote. Once they are here, git checks them without
+// a word, which can take longer than stall in a large project.
 func (r *Repo) Fetch(ctx context.Context, remote string, ids ...string) error {
+	if r.Hidden() {
+		return r.bring(ctx, ids)
+	}
+	return r.fetch(ctx, remote, nil, []string{"--no-filter", "--", remote}, ids)
+}
+
+// fetch runs git fetch with its last options and what they apply to. in is for
+// its input, and makes git fetch exactly that and compare nothing.
+func (r *Repo) fetch(ctx context.Context, remote string, in []byte, how, ids []string) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	a := append(append([]string{}, safe...),
 		"-c", "core.hooksPath=/dev/null", // one of them runs even if no branch changes
 		"-c", "fetch.writeCommitGraph=false",
 		"-c", "fetch.unpackLimit=1", // one pack: all of a commit arrives, or nothing
-		"fetch", "--progress", "--no-write-fetch-head", "--no-tags", "--no-prune", "--no-prune-tags",
-		"--no-recurse-submodules", "--no-auto-maintenance", "--no-filter", "--", remote)
-	c := exec.CommandContext(ctx, "git", append(a, ids...)...)
+	)
+	if in != nil {
+		a = append(a, "-c", "fetch.negotiationAlgorithm=noop")
+	}
+	a = append(a, "fetch", "--progress", "--no-write-fetch-head", "--no-tags", "--no-prune", "--no-prune-tags",
+		"--no-recurse-submodules", "--no-auto-maintenance")
+	c := exec.CommandContext(ctx, "git", append(append(a, how...), ids...)...)
+	if in != nil {
+		c.Stdin = bytes.NewReader(in)
+	}
 	like := r.command()
 	c.Dir, c.Env = like.Dir, like.Env
 	// Without a terminal of its own, ssh cannot ask for a password on the screen.
 	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGTERM) } // ssh too
 	c.WaitDelay = 2 * time.Second
-	out, in := io.Pipe()
-	c.Stderr = in
+	out, end := io.Pipe()
+	c.Stderr = end
 	var stalled atomic.Bool
 	watch := time.AfterFunc(stall, func() {
 		stalled.Store(true)
@@ -116,11 +134,19 @@ func (r *Repo) Fetch(ctx context.Context, remote string, ids ...string) error {
 		var ls []string
 		b := bufio.NewReader(out)
 		var l []byte
+		here := false
 		for {
 			x, err := b.ReadByte()
 			if err != nil || x == '\n' || x == '\r' {
-				watch.Reset(stall)
-				if s := strings.TrimSpace(string(l)); s != "" {
+				s := strings.TrimSpace(string(l))
+				// The server's own lines begin with "remote:".
+				here = here || strings.HasPrefix(s, "Receiving objects: 100%") && strings.HasSuffix(s, "done.")
+				if here {
+					watch.Stop()
+				} else {
+					watch.Reset(stall)
+				}
+				if s != "" {
 					if len(ls) == 1000 { // the reason for a failure comes last
 						ls = ls[1:]
 					}
@@ -137,7 +163,7 @@ func (r *Repo) Fetch(ctx context.Context, remote string, ids ...string) error {
 		}
 	}()
 	err := c.Run()
-	in.Close()
+	end.Close()
 	ls := <-said
 	switch {
 	case err == nil, errors.Is(err, exec.ErrWaitDelay): // git succeeded, and ssh may still run
@@ -170,7 +196,8 @@ func refusal(ls []string, err error) string {
 
 // RemoteFor finds the remote of a project, such as "github.com/owner/name".
 // If no remote has that name, current is asked for the present names, because
-// GitHub still answers to the old name of a project that has moved.
+// GitHub still answers to the old name of a project that has moved. If current
+// is nil, only a remote on the same host counts, and nothing uses the network.
 func (r *Repo) RemoteFor(project string, current func(string) string) (string, error) {
 	host, path, _ := strings.Cut(project, "/")
 	type entry struct{ name, host, path string }
@@ -209,6 +236,10 @@ func (r *Repo) RemoteFor(project string, current func(string) string) (string, e
 			}
 		}
 	}
+	missing := fmt.Errorf("no remote leads to %s. Add one with git remote add", project)
+	if current == nil {
+		return "", missing
+	}
 	if other != "" {
 		return other, nil
 	}
@@ -220,7 +251,7 @@ func (r *Repo) RemoteFor(project string, current func(string) string) (string, e
 		}
 		asked[p] = true
 	}
-	return "", fmt.Errorf("no remote leads to %s. Add one with git remote add", project)
+	return "", missing
 }
 
 // place splits the address of a remote into its host and the project's path.

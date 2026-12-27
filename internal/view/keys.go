@@ -107,6 +107,10 @@ func (a *App) Key(k string) {
 		a.prefix = true
 		return
 	}
+	if a.repo.Hidden() && (k == "1" || k == "2" || k == "R") {
+		a.msg = noClone
+		return
+	}
 	if a.sideFocus && a.sideKey(k) {
 		return
 	}
@@ -133,6 +137,9 @@ func (a *App) closeTop() bool {
 		a.pick = nil
 	case a.sideOn && a.W < wide:
 		a.showSide(false, false)
+	case a.digging != nil:
+		a.stopHistory()
+		a.msg = "Stopped"
 	default:
 		return false
 	}

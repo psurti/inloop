@@ -27,6 +27,11 @@ func beginReview(t testing.TB, dir string, w, h int) *driver {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return beginPulls(t, r, c, 0, w, h)
+}
+
+func beginPulls(t testing.TB, r *git.Repo, c *github.Client, first, w, h int) *driver {
+	t.Helper()
 	d := &driver{t: t}
 	d.App = New(r, colour.TreeSitter, Hooks{
 		Copy:    func(s string) error { d.clip = s; return nil },
@@ -34,6 +39,7 @@ func beginReview(t testing.TB, dir string, w, h int) *driver {
 		Support: support(t),
 		Trees:   filepath.Join(support(t), "trees"),
 		Review:  c,
+		Pull:    first,
 	})
 	t.Cleanup(func() { d.Close(); close(d.paint) })
 	d.Resize(w, h)

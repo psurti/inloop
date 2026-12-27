@@ -4,6 +4,7 @@ package view
 
 import (
 	"context"
+	"maps"
 	"runtime"
 	"slices"
 	"sort"
@@ -85,6 +86,7 @@ type Hooks struct {
 	Trees      string          // folder for temporary worktrees
 	Compare    *git.Comparison // what to show first, or nil
 	Review     *github.Client  // reads the pull requests to list, or nil
+	Pull       int             // the number of the one to open first, or 0
 	Read       *files.Target   // the file or folder to show instead of a repository, or nil
 }
 
@@ -192,6 +194,10 @@ func (a *App) Start() {
 	}
 	if a.hub != nil {
 		a.startReview()
+	}
+	if a.repo.Hidden() { // it has neither files nor history
+		a.state, a.changes = &git.State{}, &document{empty: noClone}
+		return
 	}
 	a.background(func() { a.repo.SweepTrees(a.hooks.Trees) })
 	a.background(func() {
@@ -879,6 +885,10 @@ func (a *App) showChanges() {
 // refresh reads the repository again. The old content stays until the new
 // content of the files on the screen is ready.
 func (a *App) refresh() {
+	if a.repo.Hidden() { // readPulls reads what can change
+		maps.DeleteFunc(a.blames, func(_ oneSide, b *blamed) bool { return b.err != nil })
+		return
+	}
 	if a.refreshing {
 		a.again = true
 		return

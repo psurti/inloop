@@ -166,9 +166,11 @@ func diffArgs(more ...string) []string {
 		"--submodule=short", "--src-prefix=a/", "--dst-prefix=b/"}, more...)
 }
 
+func listArgs() []string { return diffArgs("--raw", "--numstat", "-z", "-M", "--no-abbrev") }
+
 // list reads names, kinds, line counts and sizes in one git command.
 func (r *Repo) list(dir string, g doc.Group, args ...string) ([]*doc.File, error) {
-	out, err := r.gitAt(dir, "", append(diffArgs("--raw", "--numstat", "-z", "-M", "--no-abbrev"), args...)...)
+	out, err := r.gitAt(dir, "", append(listArgs(), args...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -293,7 +295,7 @@ func (r *Repo) Commit(id string) (*Commit, error) {
 			return c, nil
 		}
 	}
-	c.Files, err = r.list(r.Top, doc.InCommit, c.Base, c.ID, "--")
+	c.Files, err = r.at(c.ID).list(r.Top, doc.InCommit, c.Base, c.ID, "--")
 	return c, err
 }
 

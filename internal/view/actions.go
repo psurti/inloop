@@ -137,8 +137,11 @@ func (a *App) openFile() {
 		text = t.Line(r.b)
 	}
 	// A pull request opens in its own worktree. Older commits open the working
-	// file, where the user can go on.
-	own := d.pull != nil || d.still
+	// file, where the user can go on, if there is one.
+	own := d.pull != nil || d.still || a.repo.Hidden()
+	if own && a.coming() {
+		return
+	}
 	past := !own && (d.commit != nil || d.compare != nil && d.compare.Commit != "")
 	folder := func() (string, error) {
 		if f.read { // its full path is known
@@ -150,8 +153,8 @@ func (a *App) openFile() {
 	show := a.arrive
 	if own {
 		s := a.siteOf(d)
-		_, n, say := a.seek("Opening " + f.Path)
-		folder = func() (string, error) { return a.folder(s, say) }
+		ctx, n, say := a.seek("Opening " + f.Path)
+		folder = func() (string, error) { return a.folder(ctx, s, say) }
 		run = a.overNet
 		show = func(fn func()) { a.found(n, fn) }
 	}

@@ -18,6 +18,10 @@ type Repo struct {
 	Top string // the working folder
 	Dir string // git's own folder for this worktree
 	ctx context.Context
+
+	folder string        // around a hidden copy, or ""
+	turn   chan struct{} // holds one download at a time in a hidden copy
+	source string        // the commit whose .gitattributes count, or "" for those of the working folder
 }
 
 var (
@@ -61,8 +65,30 @@ func (r *Repo) command(args ...string) *exec.Cmd {
 	c := exec.CommandContext(r.ctx, "git", append(append([]string{}, safe...), args...)...)
 	c.Dir = r.Top
 	apart(c)
-	c.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C", "GIT_TERMINAL_PROMPT=0")
+	env := os.Environ()
+	if r.Hidden() {
+		env = slices.DeleteFunc(env, func(s string) bool {
+			name, _, _ := strings.Cut(s, "=")
+			return slices.Contains(Strays, name)
+		})
+		env = append(env, "GIT_NO_LAZY_FETCH=1") // see online
+	}
+	c.Env = append(env, "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C", "GIT_TERMINAL_PROMPT=0")
+	if r.source != "" {
+		c.Env = append(c.Env, "GIT_ATTR_SOURCE="+r.source)
+	}
 	return c
+}
+
+// at is for diffs that end with a commit. A hidden copy has no working folder
+// with .gitattributes, so git reads those of the commit.
+func (r *Repo) at(commit string) *Repo {
+	if !r.Hidden() || commit == "" {
+		return r
+	}
+	c := *r
+	c.source = commit
+	return &c
 }
 
 // apart runs git without the user's terminal. In a clone that lacks files, git

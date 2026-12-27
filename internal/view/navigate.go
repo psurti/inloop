@@ -27,7 +27,7 @@ import (
 type site struct {
 	commit string // "" for the user's own files
 	dir    string // the project of a file that was opened by its path, or ""
-	fork   bool   // the code comes from somebody without write access to the project
+	fork   bool   // the code comes from somebody without write access to the project, or from a project that the user has not cloned
 
 	// A commit that was opened from another site can share its answer.
 	consent *consent
@@ -191,13 +191,13 @@ func (a *App) siteOf(d *document) *site {
 		}
 		a.sites[id] = s
 	}
-	s.fork = s.fork || d.pull != nil && d.pull.Fork
+	s.fork = s.fork || d.pull != nil && d.pull.Fork || a.repo.Hidden()
 	return s
 }
 
 // folder gives the files of a site, and checks them out the first time. It can
 // take a while, so only background tasks call it.
-func (a *App) folder(s *site, say func(string)) (string, error) {
+func (a *App) folder(ctx context.Context, s *site, say func(string)) (string, error) {
 	if s.dir != "" {
 		return s.dir, nil
 	}
@@ -209,11 +209,18 @@ func (a *App) folder(s *site, say func(string)) (string, error) {
 	if s.tree != nil {
 		return s.tree.Dir, nil
 	}
-	if a.hooks.Trees == "" {
+	trees := a.hooks.Trees
+	if a.repo.Hidden() {
+		trees = a.repo.Trees()
+	}
+	if trees == "" {
 		return "", errors.New("zm found no folder for a temporary worktree")
 	}
 	say("Checking out the files in a temporary worktree")
-	t, err := a.repo.AddTree(a.net, a.hooks.Trees, s.commit)
+	if !a.repo.Hidden() { // the next search needs it too, so it goes on
+		ctx = a.net
+	}
+	t, err := a.repo.AddTree(ctx, trees, s.commit)
 	if err != nil {
 		return "", err
 	}
@@ -234,6 +241,16 @@ func (a *App) seek(what string) (ctx context.Context, n int, say func(string)) {
 			}
 		})
 	}
+}
+
+// coming is true while a pull request is being opened in a hidden copy, and says
+// so. Only one download runs at a time, and another would hold it up.
+func (a *App) coming() bool {
+	if a.getting == 0 || !a.repo.Hidden() {
+		return false
+	}
+	a.msg = "Pull request #" + strconv.Itoa(a.getting) + " is still being opened. Try again when it is here"
+	return true
 }
 
 func (a *App) stopSeek() {
@@ -344,7 +361,11 @@ func (a *App) look(k lsp.Kind) {
 	}
 	q := query{k: k, name: text[from:to], line: line - 1, off: off, text: text, server: server, site: s, path: f.Path, abs: f.abs, shown: f.text}
 	if s.fork && !s.consent.given {
-		a.ask = &prompt{text: "This pull request comes from a fork. " + server.Name + " may run code from it. Enter starts it, Esc cancels",
+		whose := "This pull request comes from a fork. "
+		if a.repo.Hidden() {
+			whose = "You have no clone of this project. "
+		}
+		a.ask = &prompt{text: whose + server.Name + " may run code from it. Enter starts it, Esc cancels",
 			yes: func() { s.consent.given = true; a.start(q) }}
 		return
 	}
@@ -369,6 +390,9 @@ type query struct {
 }
 
 func (a *App) start(q query) {
+	if a.coming() {
+		return
+	}
 	for _, s := range a.sites { // they can use much memory
 		if s != q.site {
 			s.servers.Close()
@@ -379,7 +403,7 @@ func (a *App) start(q query) {
 	a.overNet(func() {
 		var got *lsp.Found
 		path := q.abs
-		dir, err := a.folder(q.site, say)
+		dir, err := a.folder(ctx, q.site, say)
 		if err == nil {
 			say(wait)
 			if path == "" {
@@ -831,7 +855,14 @@ func (a *App) dropTrees() (notes []string) {
 			if kept, err := t.Drop(); err != nil {
 				notes = append(notes, "the temporary worktree "+t.Dir+" could not be removed: "+err.Error())
 			} else if kept {
-				notes = append(notes, "you changed files in the temporary worktree "+t.Dir+", so it was kept. git worktree remove --force removes it")
+				s := "you changed files in the temporary worktree " + t.Dir + ", so it was kept"
+				if _, err := os.Stat(t.Dir); err != nil {
+					s = "the temporary worktree " + t.Dir + " is not there any more"
+				}
+				if !a.repo.Hidden() { // dropCopy says how to remove both
+					s += ". git worktree remove --force removes it"
+				}
+				notes = append(notes, s)
 			}
 			s.tree = nil
 		}

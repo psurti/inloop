@@ -190,7 +190,7 @@ func TestBlameOfUnchangedFiles(t *testing.T) {
 	// In a worktree of the commit that is open, whatever is in the user's folder.
 	d.openCommit(g.Git("rev-parse", "HEAD"))
 	d.settle()
-	dir, err := d.folder(d.siteOf(d.doc), func(string) {})
+	dir, err := d.folder(d.net, d.siteOf(d.doc), func(string) {})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -348,13 +348,15 @@ func TestBlameMakesRoom(t *testing.T) {
 	}
 }
 
-// logged puts a git first in PATH that notes when a blame begins and ends, and
-// takes a moment to do as it is told and stop.
+// logged puts a git first in PATH that notes when a blame begins, as <, and
+// ends, as >. It takes a moment to do as it is told and stop. If it is killed
+// before that, the > is missing. A ! before a < says that the one before is
+// still running.
 func logged(t *testing.T, g *testrepo.Repo) (read func() string) {
 	bin, real := t.TempDir(), g.Git("--exec-path")+"/git"
 	log := filepath.Join(bin, "log")
-	os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\ncase \"$*\" in *--porcelain*--no-textconv*)\n printf '<' >>'"+log+
-		"'\n trap 'sleep 0.1; printf \">\" >>\"'"+log+"'\"; exit 1' TERM\n if [ -e '"+bin+"/slow' ]; then sleep 5 & wait; fi\n '"+real+"' \"$@\"; s=$?; printf '>' >>'"+log+"'; exit $s ;;\nesac\nexec '"+real+"' \"$@\"\n"), 0o755)
+	os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\ncase \"$*\" in *--porcelain*--no-textconv*)\n trap 'sleep 0.1; printf \">\" >>\"'"+log+"'\"; exit 1' TERM\n"+
+		" if p=$(cat '"+bin+"/last' 2>/dev/null) && kill -0 $p 2>/dev/null; then printf '!' >>'"+log+"'; fi\n echo $$ >'"+bin+"/last'\n printf '<' >>'"+log+"'\n if [ -e '"+bin+"/slow' ]; then sleep 5 & wait; fi\n '"+real+"' \"$@\"; s=$?; printf '>' >>'"+log+"'; exit $s ;;\nesac\nexec '"+real+"' \"$@\"\n"), 0o755)
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	t.Setenv("ZM_TEST_SLOW", filepath.Join(bin, "slow"))
 	return func() string { b, _ := os.ReadFile(log); return string(b) }
@@ -423,7 +425,7 @@ func TestOneBlameAtATime(t *testing.T) {
 	d.Key("down")
 	d.settle()
 	d.credited("the last file", "first")
-	if s := log(); s != "<><><><>" {
+	if s := log(); strings.ReplaceAll(s, ">", "") != "<<<<" {
 		t.Errorf("they overlapped: %s", s)
 	}
 }
@@ -479,7 +481,7 @@ func TestBlameOfConvertedFiles(t *testing.T) {
 	d.openCommit(id)
 	d.settle()
 	s := d.siteOf(d.doc)
-	dir, err := d.folder(s, func(string) {})
+	dir, err := d.folder(d.net, s, func(string) {})
 	if err != nil {
 		t.Fatal(err)
 	}

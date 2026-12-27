@@ -26,7 +26,7 @@ func New(t testing.TB) *Repo {
 		t.Setenv(v+"_NAME", "Test Person")
 		t.Setenv(v+"_EMAIL", "test@example.com")
 	}
-	for _, v := range []string{"GIT_EDITOR", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"} {
+	for _, v := range []string{"GIT_EDITOR", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_CONFIG"} {
 		t.Setenv(v, "") // so that the old value comes back after the test
 		os.Unsetenv(v)
 	}
@@ -114,6 +114,7 @@ const script = `#!/bin/sh
 d=%q
 all="$*"
 echo "$all" >> "$d/asked"
+echo "$GH_REPO" > "$d/project"
 case "$all" in *"--input -")
 	f=$(mktemp "$d/ask.XXXXXX"); cat > "$f"; mv "$f" "$f.q"
 	while [ ! -e "$f.a" ]; do sleep 0.01; done
@@ -127,10 +128,15 @@ case "$all" in
 "pr list"*) f=list ;;
 "pr view"*) f=one ;;
 "repo view"*) f=name ;;
+"api repos/"*"/compare/"*) f=common ;;
 "api graphql"*) n="${all##*number=}"; f="threads-${n%%%% *}" ;;
 esac
 while [ -e "$d/$f.hang" ]; do sleep 0.02; done
 if [ -e "$d/$f.fail" ]; then cat "$d/$f.fail" >&2; exit "$(cat "$d/$f.status")"; fi
+if [ "$f" = common ] && [ ! -e "$d/common" ]; then
+	r="${2#*/compare/}"; r="${r%%%%\?*}"
+	exec git -C %q merge-base "${r%%%%...*}" "${r##*...}"
+fi
 case "$f" in checks-*) [ -e "$d/$f" ] || f=nochecks ;; esac
 cat "$d/$f"
 `
@@ -157,7 +163,7 @@ func NewHub(t testing.TB) *Hub {
 		t.Fatal(err)
 	}
 	h.Mine.Git("config", "remote.origin.uploadpack", filepath.Join(bin, "server"))
-	if err := os.WriteFile(filepath.Join(bin, "gh"), fmt.Appendf(nil, script, h.folder), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "gh"), fmt.Appendf(nil, script, h.folder, h.Dir), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
@@ -175,6 +181,28 @@ func (h *Hub) Clone() {
 	h.Mine.Git("fetch", "-q", "origin", "main")
 	h.Mine.Git("reset", "-q", "--hard", "FETCH_HEAD")
 	os.Remove(filepath.Join(h.folder, "fetched"))
+}
+
+// Anywhere lets a hidden copy reach the server, by the user's global settings.
+// More settings can follow, as git config takes them.
+func (h *Hub) Anywhere(more ...[2]string) {
+	h.T.Helper()
+	h.Git("config", "uploadpack.allowFilter", "true") // as on GitHub
+	h.Git("config", "uploadpack.allowAnySHA1InWant", "true")
+	p := filepath.Join(h.T.TempDir(), "global")
+	h.T.Setenv("GIT_CONFIG_GLOBAL", p)
+	for _, s := range append([][2]string{
+		{"url." + h.Dir + ".insteadOf", "https://github.com/acme/app"},
+		{"remote.origin.uploadpack", h.Mine.Git("config", "remote.origin.uploadpack")},
+	}, more...) {
+		h.Git("config", "--global", "--add", s[0], s[1])
+	}
+}
+
+// Project is what GH_REPO told gh the last time.
+func (h *Hub) Project() string {
+	b, _ := os.ReadFile(filepath.Join(h.folder, "project"))
+	return strings.TrimSpace(string(b))
 }
 
 func (h *Hub) put(name, text string) {
@@ -230,6 +258,16 @@ func (h *Hub) Pull(n int, title, head string) map[string]any {
 	return map[string]any{"number": n, "title": title, "author": map[string]any{"login": "octocat"}, "body": "What it does\r\nand why",
 		"url": fmt.Sprint("https://github.com/acme/app/pull/", n), "baseRefName": "main", "headRefName": fmt.Sprint("topic-", n),
 		"baseRefOid": base, "headRefOid": head, "isDraft": false, "createdAt": "2026-12-01T10:00:00Z", "state": "OPEN"}
+}
+
+// One makes gh answer with this pull request when it is asked for a single one.
+func (h *Hub) One(p map[string]any) {
+	h.T.Helper()
+	b, err := json.Marshal(p)
+	if err != nil {
+		h.T.Fatal(err)
+	}
+	h.Answer("one", string(b))
 }
 
 // List makes gh answer with these pull requests.

@@ -42,8 +42,63 @@ type blaming struct {
 	asking   *asking             // nil if nobody waits for one
 	blameEnd chan struct{}       // closes when the git blame that was started last has ended
 	panel    *panel              // the message of a commit or the comments on a line, if it is open
+	digging  *digging            // the download of it for a hidden copy, or nil
+	whole    bool                // a hidden copy has its history
 	resting  *oneSide            // where the cursor rests, until the time is up
 	restN    int
+}
+
+// digging is a download that B has started for a line.
+type digging struct {
+	about oneSide
+	line  int
+	stop  func()
+}
+
+// cut is true for a hidden copy as long as nobody has asked for its history.
+// Blame would then name the wrong commits.
+func (a *App) cut() bool { return a.repo != nil && a.repo.Hidden() && !a.whole }
+
+const noHistory = "Downloading the history of the project for blame. Ctrl+G stops"
+
+// getHistory downloads it, and then does what B does, if the cursor is still
+// on the line.
+func (a *App) getHistory(v oneSide, line int) {
+	if h := a.digging; h != nil {
+		h.about, h.line = v, line
+		return
+	}
+	ctx, stop := context.WithCancel(a.net)
+	h := &digging{v, line, stop}
+	a.digging = h
+	c := a.cmpDoc.compare
+	a.overNet(func() {
+		defer stop()
+		err := a.repo.History(ctx, c.Base, c.Commit)
+		a.post(func() {
+			if a.digging != h {
+				return
+			}
+			a.digging = nil
+			if err != nil {
+				a.warn("The history cannot be downloaded: " + err.Error())
+				return
+			}
+			a.whole = true
+			if v, line, ok := a.atLine(); ok && v == h.about && line == h.line && a.panel == nil && a.openList() == nil && !a.Typing() {
+				a.showBlame()
+				return
+			}
+			a.msg = "The history is here. B now shows who changed a line"
+		})
+	})
+}
+
+func (a *App) stopHistory() {
+	if a.digging != nil {
+		a.digging.stop()
+		a.digging = nil
+	}
 }
 
 // overText is true if the current line belongs to the text of a file. The
@@ -82,7 +137,8 @@ func (a *App) watchLine() {
 		a.closePanel()
 	}
 	switch {
-	case !ok || a.Typing() || a.refreshing || a.asking != nil && a.asking.about == v:
+	case !ok || a.cut() || a.getting != 0 && a.repo.Hidden() || // the fetch would wait for it
+		a.Typing() || a.refreshing || a.asking != nil && a.asking.about == v:
 		a.unrest()
 		return
 	case a.resting != nil && *a.resting == v:

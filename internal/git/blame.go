@@ -44,8 +44,8 @@ type Change struct {
 	Cut                      bool // the clone's history stops here, so an older commit may have written the lines
 }
 
-// Blame finds the commit that last changed each line. It downloads nothing,
-// and runs no text-conversion program. It ends when either context does.
+// Blame finds the commit that last changed each line. It downloads nothing
+// except in a hidden copy, and runs no text-conversion program. It ends when either context does.
 func (r *Repo) Blame(ctx context.Context, s Subject) ([]Origin, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -72,8 +72,30 @@ func (r *Repo) Blame(ctx context.Context, s Subject) ([]Origin, error) {
 			}
 		}
 	}
-	out, err := r.offline(ctx, in, s.Attributes, append(args, s.Commit, "--", s.Path)...)
+	lazy := r.Hidden()
+	var why error // the versions could not be fetched
+	if lazy {
+		// The user's setting names a file in the working folder, which a copy lacks.
+		args = append(args, "--no-ignore-revs-file")
+		done, err := r.alone(ctx)
+		if err != nil {
+			return nil, err
+		}
+		defer done()
+		// If that fails, blame may still have all it needs. Trying the network
+		// again could take as long as the first time.
+		why = r.versions(ctx, s.Commit, s.Path)
+		lazy = why == nil
+	}
+	out, err := r.run(ctx, lazy, in, s.Attributes, append(args, s.Commit, "--", s.Path)...)
 	if err != nil {
+		if r.Hidden() && ctx.Err() == nil && r.lacks(ctx, s, err.Error()) {
+			s := "the older versions of the file could not be downloaded"
+			if why != nil {
+				s += ": " + why.Error()
+			}
+			return nil, errors.New(s)
+		}
 		if ctx.Err() == nil && r.lacks(ctx, s, err.Error()) && r.partial() {
 			err = errors.New("this clone may lack older versions of the file")
 		}
@@ -140,10 +162,22 @@ func (r *Repo) Message(ctx context.Context, id string) (string, error) {
 // offline runs git without letting it fetch what a partial clone lacks. When
 // the context ends, so do the programs that git has started.
 func (r *Repo) offline(ctx context.Context, in []byte, attributes string, args ...string) ([]byte, error) {
+	return r.run(ctx, false, in, attributes, args...)
+}
+
+// online lets git fetch what a hidden copy lacks. The caller must be alone.
+func (r *Repo) online(ctx context.Context, attributes string, args ...string) ([]byte, error) {
+	return r.run(ctx, true, nil, attributes, args...)
+}
+
+func (r *Repo) run(ctx context.Context, lazy bool, in []byte, attributes string, args ...string) ([]byte, error) {
 	like := r.command(args...)
 	c := exec.CommandContext(ctx, "git", like.Args[1:]...)
 	c.Dir = like.Dir
 	c.Env = append(like.Env, "GIT_NO_LAZY_FETCH=1")
+	if lazy {
+		c.Env = append(like.Env, "GIT_NO_LAZY_FETCH=0")
+	}
 	if attributes != "" {
 		c.Env = append(c.Env, "GIT_ATTR_SOURCE="+attributes)
 	}

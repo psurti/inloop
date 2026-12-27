@@ -19,19 +19,53 @@ import (
 type Target struct {
 	Path string
 	Dir  bool // a folder, and not a file
+	At   doc.Spot
 }
+
+var errMissing = errors.New("no such file or folder")
 
 // Find checks that a path can be read, and gives its full form. That names what
 // the system opens for the path: ".." after a link leads out of the link's
 // target, so the text of the path alone cannot tell.
+//
+// The path can end with a place, as in "a.go:12:5". A file that really has such
+// a name comes first.
 func Find(path string) (Target, error) {
+	t, err := find(path)
+	end := len(path)
+	for range 2 { // without the last number, and then without both
+		if !errors.Is(err, errMissing) {
+			break
+		}
+		if end = strings.LastIndexByte(path[:end], ':'); end <= 0 {
+			break
+		}
+		at, bad := doc.ParseSpot(path[end+1:])
+		if bad == doc.ErrNoSpot {
+			continue
+		}
+		if t, err = find(path[:end]); err != nil {
+			continue
+		}
+		if bad == nil && t.Dir {
+			bad = errors.New("a folder has no lines")
+		}
+		if bad != nil {
+			return Target{}, fmt.Errorf("%s: %w", path, bad)
+		}
+		t.At = at
+	}
+	return t, err
+}
+
+func find(path string) (Target, error) {
 	if path == "" {
 		return Target{}, errors.New("the path is empty")
 	}
 	fail := func(err error) (Target, error) { return Target{}, fmt.Errorf("%s: %w", path, reason(err)) }
 	h, i, err := open(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return Target{}, fmt.Errorf("%s: no such file or folder. To compare revisions, use zm -r", path)
+		return Target{}, fmt.Errorf("%s: %w. To compare revisions, use zm -r", path, errMissing)
 	}
 	if err != nil {
 		return fail(err)
@@ -53,7 +87,7 @@ func Find(path string) (Target, error) {
 		if err != nil {
 			return fail(err)
 		}
-		return Target{full, true}, nil
+		return Target{Path: full, Dir: true}, nil
 	}
 	at := strings.LastIndexByte(full, '/')
 	dir, err := filepath.EvalSymlinks(full[:at+1])

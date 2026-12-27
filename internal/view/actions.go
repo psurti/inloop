@@ -139,7 +139,7 @@ func (a *App) openFile() {
 		return a.repo.Top, nil
 	}
 	run := a.background
-	show := func(fn func()) { a.post(fn) }
+	show := a.arrive
 	if own {
 		s := a.siteOf(d)
 		_, n, say := a.seek("Opening " + f.Path)

@@ -101,7 +101,7 @@ func (a *App) resolveFile(path, note string) {
 	a.busy = "Opening the conflict"
 	a.background(func() {
 		f, err := resolve.Open(a.repo, st, path)
-		a.post(func() {
+		a.arrive(func() {
 			a.busy = ""
 			if err != nil {
 				a.msg = "Cannot open " + path + ": " + err.Error()

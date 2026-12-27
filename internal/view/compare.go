@@ -42,7 +42,7 @@ func (a *App) startCompare() {
 	c := *a.cmp
 	a.background(func() {
 		err := a.repo.Compare(&c)
-		a.post(func() {
+		a.arrive(func() {
 			d := compareDoc(&c)
 			if err != nil {
 				d.empty = err.Error()

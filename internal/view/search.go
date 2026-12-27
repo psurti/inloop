@@ -42,10 +42,7 @@ func (a *App) closeSearch() {
 	a.searchN++
 	a.openAround()
 	a.unfold(false)
-	if a.late != nil {
-		a.post(a.late)
-		a.late = nil
-	}
+	a.release()
 }
 
 // unfold shows all sections of a description, or only the open ones.

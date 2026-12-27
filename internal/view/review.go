@@ -310,16 +310,11 @@ func (a *App) openPull(p github.Pull) {
 	a.overNet(func() {
 		defer stop()
 		c, err := a.readPull(ctx, p)
-		var show func()
-		show = func() {
+		a.arrive(func() {
 			if asked != a.asked {
 				return
 			}
 			a.opening = false
-			if a.searching { // the rest of the word must not become commands
-				a.late = show
-				return
-			}
 			a.getting = 0
 			if err != nil {
 				a.warn(err.Error())
@@ -337,8 +332,7 @@ func (a *App) openPull(p github.Pull) {
 			case !a.pulling: // the comments come with the newer version
 				a.renewPull()
 			}
-		}
-		a.post(show)
+		})
 	})
 }
 

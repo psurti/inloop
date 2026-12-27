@@ -59,7 +59,7 @@ func TestMistakes(t *testing.T) {
 	t.Setenv("PATH", bin)
 	args, out := os.Args, os.Stderr
 	defer func() { os.Args, os.Stderr = args, out }()
-	for _, in := range []string{"-r", "-r nosuch", "-r a", "-r HEAD HEAD HEAD", "-r HEAD:a", "-r HEAD -- ../x", "HEAD", "-x", "review x", "review -r HEAD", "review", "a b", "-- a b", "--", "none.md", "-- -x", "/dev/null", "-"} {
+	for _, in := range []string{"-r", "-r nosuch", "-r a", "-r HEAD HEAD HEAD", "-r HEAD:a", "-r HEAD -- ../x", "HEAD", "-x", "review x", "review -r HEAD", "review", "a b", "-- a b", "--", "none.md", "-- -x", "/dev/null", "-", "a:0", "a:1:0", ".:3", "none:3", "none:3:4"} {
 		f, err := os.CreateTemp(t.TempDir(), "")
 		if err != nil {
 			t.Fatal(err)
@@ -84,7 +84,7 @@ func TestPath(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for in, want := range map[string]string{"a.md": "/a.md", "./review": "/review", "-- review": "/review", "-- -x": "/-x", ".": ""} {
+	for in, want := range map[string]string{"a.md": "/a.md", "./review": "/review", "-- review": "/review", "-- -x": "/-x", ".": "", "a.md:12:5": "/a.md"} {
 		if got, err := path(strings.Fields(in)); err != nil || got.Path != d+want || got.Dir != (in == ".") {
 			t.Errorf("%s: %v %v", in, got, err)
 		}

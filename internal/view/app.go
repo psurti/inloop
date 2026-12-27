@@ -149,6 +149,7 @@ type App struct {
 	noted      bool // the message matters more than "Refreshed"
 
 	search
+	toLine   lineInput
 	barMarks []bool
 	barFrom  int          // the row that its marks begin with
 	stale    bool         // a background task changed what the layout depends on
@@ -214,7 +215,7 @@ func (a *App) Start() {
 			a.changes = changesDoc(s)
 			a.noteConflicts(a.cmpDoc)
 			a.loadHistory() // so that it is there when the user presses 2
-			defer func() { a.offerDrafts(ds) }()
+			defer func() { a.hold(func() { a.offerDrafts(ds) }) }()
 			if a.started || a.cmp != nil { // the user has already opened something
 				return
 			}
@@ -379,6 +380,7 @@ func (a *App) open(d *document) {
 	a.side, a.pick = 1, nil
 	a.lay = nil // it belongs to the document before
 	a.closeSearch()
+	a.closeLine()
 	wraps.Clear()
 	drawings.Clear()
 	a.relayout(place{}, 0)
@@ -826,8 +828,8 @@ func (f *file) take(g git.Loaded) {
 
 // Ready is true when nothing is left to load or colour.
 func (a *App) Ready() bool {
-	seeking := a.seeking != "" && a.late == nil // an answer can wait for the end of a search
-	if !a.started || a.refreshing || a.opening || seeking || a.busy != "" || a.resting != nil || a.asking != nil || a.panel != nil && !a.panel.ready || a.mg != nil && a.mg.colouring(a.engine) {
+	coming := (a.opening || a.seeking != "" || a.busy != "") && a.late == nil // what has come can wait until the reader has typed
+	if !a.started || a.refreshing || coming || a.resting != nil || a.asking != nil || a.panel != nil && !a.panel.ready || a.mg != nil && a.mg.colouring(a.engine) {
 		return false
 	}
 	for i, f := range a.doc.files {
@@ -844,7 +846,7 @@ func (a *App) openCommit(id string) {
 	a.started, a.opening = true, true
 	a.background(func() {
 		c, err := a.repo.Commit(id)
-		a.post(func() {
+		a.arrive(func() {
 			if asked != a.asked {
 				return
 			}

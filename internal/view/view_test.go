@@ -839,8 +839,11 @@ func anything(t *testing.T, seed int64) {
 				g.Try("add", "d1")
 			}
 		}
+		if r.Intn(40) == 0 {
+			d.goAnywhere(r)
+		}
 		row, view, before := d.cur-d.top, false, d.doc
-		searching := d.searching
+		searching := d.Typing()
 		switch r.Intn(13) {
 		case 12:
 			if d.Key("ctrl+g"); r.Intn(3) > 0 { // to a name
@@ -852,7 +855,7 @@ func anything(t *testing.T, seed int64) {
 			d.Key("ctrl+c")
 			d.Key([]string{"d", "r", "r", "<", ">", ",", ",", "/", "n", "esc"}[r.Intn(10)])
 			if r.Intn(3) > 0 { // otherwise the next key often comes before the answer
-				d.until("an answer", func() bool { return d.seeking == "" || d.searching })
+				d.until("an answer", func() bool { return d.seeking == "" || d.Typing() })
 			}
 			if d.doc.still {
 				trail++
@@ -868,7 +871,7 @@ func anything(t *testing.T, seed int64) {
 			// One task at a time, because the first may lead to an edge, and the
 			// next away from it.
 			for n := d.waiting(); n > 0; n-- {
-				row, before, searching := d.cur-d.top, d.doc, d.searching || d.seeking != "" || d.goal != nil
+				row, before, searching := d.cur-d.top, d.doc, d.Typing() || d.seeking != "" || d.goal != nil
 				d.runOne()
 				if !searching {
 					check(row, before)

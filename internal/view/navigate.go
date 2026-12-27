@@ -51,6 +51,8 @@ type stop struct {
 	grp  doc.Group
 	line int  // counted from 1, or 0 if it is no line of text
 	page bool // the line is the source of a row of a page
+
+	paged, two bool // the file was a page, or two
 }
 
 // goal is a line to go to when its file has been read.
@@ -61,6 +63,7 @@ type goal struct {
 	page             *stop          // the row of a page to return to, or nil
 	load             bool           // only read the file. What follows chooses the line
 	then             func()         // what to do on arrival, or nil
+	named            *doc.Spot      // the user gave the line, and perhaps a column. Otherwise nil
 }
 
 type navigating struct {
@@ -244,26 +247,16 @@ func (a *App) stopSeek() {
 
 // found hands in what a seek has brought, unless nobody waits for it any more.
 func (a *App) found(n int, show func()) {
-	var try func()
-	try = func() {
+	a.arrive(func() {
 		switch {
 		case n != a.seekN:
-		case a.searching: // the rest of the word must not become commands
-			before := a.late
-			a.late = func() {
-				if before != nil {
-					before()
-				}
-				try()
-			}
 		case a.mg != nil:
 			a.stopSeek()
 		default:
 			a.stopSeek()
 			show()
 		}
-	}
-	a.post(try)
+	})
 }
 
 // name finds the name below the cursor, or the one that ends just before it.
@@ -629,6 +622,9 @@ func (a *App) reach() {
 		}
 		if f.loaded { // there is a reason why it has no text
 			a.goal = nil
+			if g.named != nil {
+				a.msg = noNumbers
+			}
 		}
 		a.relayout(place{file: g.file, kind: kHead}, 0)
 		a.schedule()
@@ -648,10 +644,17 @@ func (a *App) reach() {
 		return
 	}
 	us := f.text.Side(g.side)
+	if g.named != nil && len(us) == 0 {
+		g.side = 1 - g.side
+		us = f.text.Side(g.side)
+	}
 	if len(us) == 0 || g.about != nil && f.lineOf(g.about) == 0 {
 		a.lay[g.file] = nil // it may have been folded
 		a.relayout(place{file: g.file, kind: kHead}, 0)
 		a.rowTo(g.file)
+		if g.named != nil {
+			a.msg = noNumbers
+		}
 		return
 	}
 	u := us[max(0, min(g.line, len(us))-1)]
@@ -664,11 +667,21 @@ func (a *App) reach() {
 		a.schedule()
 		return
 	}
+	if g.named != nil {
+		l := f.text.Units[u].N
+		if g.side == 0 {
+			l = f.text.Units[u].O
+		}
+		g.off = g.named.Byte(f.text.Line(l))
+		if g.line > len(us) {
+			a.msg = "This text has only " + plural(len(us), "line", "lines")
+		}
+	}
 	if !f.text.Units[u].Change && !slices.Contains(f.visits, u) {
 		f.visits = append(slices.Clone(f.visits), u) // a search may be reading the old ones
 		slices.Sort(f.visits)
 	}
-	if f.md.paged { // a page has no lines of code
+	if f.md.paged || g.named != nil && f.md.next != nil { // a page has no lines of code, also one that is still being made
 		f.md.leave()
 	}
 	a.lay[g.file] = nil
@@ -693,6 +706,7 @@ func (a *App) standing() (s stop) {
 	}
 	f, r, _ := a.row(a.cur)
 	s.path, s.grp = f.Path, f.Group
+	s.paged, s.two = f.md.paged, f.md.two
 	if f.message {
 		return s
 	}
@@ -754,7 +768,14 @@ func (a *App) retrace(from, to *[]stop, none string) {
 			return
 		}
 	}
-	if f := d.files[i]; s.line > 0 && (d != s.doc || !f.hasText()) {
+	f := d.files[i]
+	switch { // going to a line leaves a page
+	case s.paged && !f.md.paged && f.noPage() == "":
+		a.change([]int{i}, func() { f.md = markdown{paged: true, two: s.two, parsed: f.md.parsed} })
+	case !s.paged && f.md.paged && d == s.doc:
+		a.change([]int{i}, f.md.leave)
+	}
+	if s.line > 0 && (d != s.doc || !f.hasText() || s.page && !f.ready(s.two)) {
 		a.goal = &goal{file: i, line: s.line, side: s.at.side, off: s.at.off, row: s.row}
 		if s.page {
 			a.goal.page = &s

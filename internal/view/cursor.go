@@ -265,7 +265,7 @@ func (a *App) textX(f *file, r *vrow, side int) int {
 
 // showCursor tells the frame where the terminal's cursor belongs.
 func (a *App) showCursor(f *Frame) {
-	if a.none() || a.searching || a.ask != nil || a.help || a.sideFocus || a.sideOn && a.W < wide || a.covered() {
+	if a.none() || a.Typing() || a.ask != nil || a.help || a.sideFocus || a.sideOn && a.W < wide || a.covered() {
 		return
 	}
 	u, ok := a.under()

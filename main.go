@@ -31,6 +31,7 @@ usage: zm                                      uncommitted changes and history
        zm -r REVISION REVISION [-- PATH...]    two commits
        zm review                               the open pull requests on GitHub
        zm PATH                                 a file, or the files of a folder
+       zm FILE:LINE[:COLUMN]                   a file at a line
 
 -r takes the revisions that git diff takes:
 
@@ -46,7 +47,8 @@ temporary worktree, and removes that when it ends.
 
 zm PATH shows a file as it is now, inside or outside a repository, and Markdown as a
 page. It shows no changes. For a file called review, type zm ./review, because zm review
-shows pull requests.
+shows pull requests. zm FILE:120 or FILE:120:8 starts at that line and column, in the
+text of a Markdown file. If a file has that whole name, zm opens that one instead.
 
 Press ? inside zm for its keys. Set NO_COLOR=1 to turn colour off.
 `

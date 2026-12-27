@@ -7,6 +7,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"zm/internal/doc"
 )
 
 func write(t *testing.T, path, text string) string {
@@ -98,6 +100,45 @@ func TestFindRefuses(t *testing.T) {
 		}
 		if got, err := Find(in); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: %v %v", in, got, err)
+		}
+	}
+}
+
+// A place at the end counts only if no file has the whole name.
+func TestFindAtLine(t *testing.T) {
+	d := folder(t)
+	t.Chdir(d)
+	for _, n := range []string{"a.go", "b.go", "b.go:12", "sub/c,1.go", "x:y"} {
+		write(t, n, "")
+	}
+	link(t, "a.go", "link")
+	link(t, "nowhere", "broken")
+	os.Mkdir("dir:3", 0o755)
+	for in, want := range map[string]Target{
+		"a.go:12": {Path: "a.go", At: doc.Spot{Line: 12}}, "a.go:12:5": {Path: "a.go", At: doc.Spot{Line: 12, Column: 5}},
+		"a.go:12,5": {Path: "a.go", At: doc.Spot{Line: 12, Column: 5}}, "a.go:12:": {Path: "a.go", At: doc.Spot{Line: 12}},
+		"b.go:12": {Path: "b.go:12"}, "b.go:12:5": {Path: "b.go:12", At: doc.Spot{Line: 5}}, "b.go:13:5": {Path: "b.go", At: doc.Spot{Line: 13, Column: 5}},
+		"sub/c,1.go:2": {Path: "sub/c,1.go", At: doc.Spot{Line: 2}}, "x:y:7": {Path: "x:y", At: doc.Spot{Line: 7}}, "link:3": {Path: "link", At: doc.Spot{Line: 3}},
+		"dir:3": {Path: "dir:3", Dir: true},
+	} {
+		want.Path = d + "/" + want.Path
+		if got, err := Find(in); err != nil || got != want {
+			t.Errorf("%s: %+v %v", in, got, err)
+		}
+	}
+	write(t, "locked", "")
+	os.Chmod("locked", 0)
+	for in, want := range map[string]string{
+		"a.go:0": "a.go:0: lines and columns are counted from 1", "a.go:12:0": "a.go:12:0: lines and", ".:3": ".:3: a folder has no lines", "sub:3:4": "a folder has",
+		"none.go:12": "none.go: no such file", "none.go:12:5": "none.go: no such file", "none.go:0": "none.go: no such file", "broken:3": "broken: no such file",
+		"HEAD:a": "HEAD:a: no such file", "a.go:1:2:3": "a.go:1: no such file", "a.go:": "a.go:: no such file", "a.go:x": "a.go:x: no such", ":12": ":12: no such file",
+		"a.go,12": "a.go,12: no such file", "a.go/:3": "not a directory", "locked:3": "locked: permission denied",
+	} {
+		if os.Getuid() == 0 && strings.Contains(want, "denied") {
+			continue
+		}
+		if got, err := Find(in); err == nil || !strings.HasPrefix(err.Error(), want) && !strings.Contains(err.Error(), ": "+want) {
+			t.Errorf("%s: %+v %v", in, got, err)
 		}
 	}
 }

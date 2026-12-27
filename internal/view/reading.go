@@ -50,7 +50,7 @@ func (a *App) startReading() {
 	if !t.Dir {
 		a.showSide(false, false)
 		a.sideHid = true
-		a.openPath(t.Path)
+		a.openAt(t.Path, t.At)
 		return
 	}
 	a.doc.title = "Folder"
@@ -66,17 +66,21 @@ func (a *App) startReading() {
 
 // openPath reads a file, and then shows it. What is on the screen stays until
 // then, and also if the file cannot be read.
-func (a *App) openPath(path string) {
+func (a *App) openPath(path string) { a.openAt(path, doc.Spot{}) }
+
+// openAt opens a file at a place. Without one, it starts at the top.
+func (a *App) openAt(path string, at doc.Spot) {
+	named := at.Line > 0
 	asked := a.newAsk()
 	a.opening, a.shelf.opening = true, filepath.Base(path)
 	a.background(func() {
-		f, err := a.readPath(path, false)
+		f, err := a.readPath(path, named)
 		var v *version
 		var bad error
-		if err == nil && f.hasText() && isMarkdown(f.Path) {
+		if err == nil && !named && f.hasText() && isMarkdown(f.Path) { // a page has no line numbers
 			v, bad = a.readSide(f, f.text, 1)
 		}
-		a.post(func() {
+		a.arrive(func() {
 			if asked != a.asked {
 				return
 			}
@@ -97,6 +101,9 @@ func (a *App) openPath(path string) {
 			a.open(&document{title: "File", files: []*file{f}})
 			if bad != nil {
 				a.refuse(f, bad, true)
+			}
+			if named {
+				a.toSpot(0, 1, at)
 			}
 		})
 	})
@@ -349,7 +356,7 @@ func (a *App) editPath(path string) {
 	a.background(func() {
 		_, err := files.Describe(path)
 		editor := a.editor()
-		a.post(func() {
+		a.arrive(func() {
 			if err != nil {
 				a.msg = "Cannot open " + filepath.Base(path) + ": " + err.Error()
 				return
@@ -375,7 +382,7 @@ func (a *App) refreshPath() {
 	}
 	if a.none() && !a.hooks.Read.Dir && !a.opening { // it could not be read before
 		a.refreshing, a.msg = false, ""
-		a.openPath(a.hooks.Read.Path)
+		a.openAt(a.hooks.Read.Path, a.hooks.Read.At)
 		return
 	}
 	var old *file
@@ -458,6 +465,7 @@ func (a *App) readingHelp(move []help) []help {
 		{"b", "show or hide the files of the folder"}, {"1", "to the list of files"},
 		{"{  }, or drag its edge", "narrower, wider sidebar"}, {"Tab", "between sidebar and file"},
 		{"/  Ctrl+S  Ctrl+R", "search; again for next, previous"},
+		{":", "go to a line, such as 120 or 120:8"},
 		{"v", "a page of a Markdown file, or its text"},
 		{"t", "colours: tree-sitter or TextMate"}, {"T", "theme: One Dark or One Light"}, {"r", "read the file again"},
 		{"Esc  Ctrl+G", "close what is open"}, {"?", "this help"}, {"q", "quit"},

@@ -38,6 +38,13 @@ func (a *App) Key(k string) {
 		a.searchKey(k)
 		return
 	}
+	if a.toLine.open {
+		if strings.HasPrefix(k, "esc ") {
+			k = "esc"
+		}
+		a.lineKey(k)
+		return
+	}
 	if a.prefix {
 		a.prefix = false
 		a.navKey(k)
@@ -235,6 +242,9 @@ func (a *App) common(k string) bool {
 	case "/", "ctrl+s", "ctrl+r":
 		a.leaveSide()
 		a.startSearch(k != "ctrl+r")
+	case ":":
+		a.leaveSide()
+		a.startLine()
 	default:
 		return false
 	}
@@ -525,6 +535,7 @@ func (a *App) Mouse(x, y int, b string) {
 		return
 	}
 	a.msg, a.goal, a.prefix = "", nil, false
+	a.closeLine()
 	if a.dismiss() {
 		return
 	}
@@ -613,6 +624,3 @@ func (a *App) click(x, y int) {
 
 // Engine is the colouring engine in use.
 func (a *App) Engine() colour.Engine { return a.engine }
-
-// Typing is true while keys are text and not commands.
-func (a *App) Typing() bool { return a.searching }

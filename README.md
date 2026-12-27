@@ -38,11 +38,13 @@ To read a file as it is now, inside or outside a repository:
 
     zm notes.md                  # Markdown opens as a page
     zm ~/notes                   # the files of a folder, and its README
+    zm main.go:120               # at a line, and main.go:120:8 at a column of it too
     zm ./review                  # a file called review, because zm review shows pull requests
 
 This shows no changes. `b` lists the files of the folder, `v` switches between the page and
 its text, and `r` reads the file again. Keys for changes and commits say that they do not
-work there. Following names works as in a diff.
+work there. With a line, Markdown opens as text, because a page has no line numbers. If a
+file is really called `main.go:120`, zm opens that one. Following names works as in a diff.
 
 Press `?` for all keys. The main ones:
 
@@ -60,6 +62,7 @@ Press `?` for all keys. The main ones:
 | Ctrl+A, Ctrl+E | Start and end of the line |
 | `x` | Side by side: the old or the new side, for the cursor and for copying with `y` |
 | `/` or Ctrl+S | Search |
+| `:` | Go to a line of the file at the cursor. Type `120`, or `120:8` for a column too, and Enter. Backspace leads back |
 | `o` | Open the file in the editor git uses, at the cursor in Vim and VS Code, and at the line in others |
 | `B` | Show the message of the commit that last changed the line. The bottom line names that commit when the cursor rests. Enter opens it at that line, and Backspace leads back. `B` on its old text goes further back |
 | `C` | In a pull request: show the unresolved comments on the line. Such lines have a `●` before their number. On a file's header, those on the file. Ctrl+V and the Page keys scroll a long one |

@@ -120,6 +120,9 @@ func (a *App) drawBottom(f *Frame) {
 	case a.searching:
 		f.text(0, y, a.W, a.searchLine(), stPanel)
 		return
+	case a.toLine.open:
+		f.text(0, y, a.W, a.lineText(), stPanel)
+		return
 	case a.ask != nil:
 		msg, st.FG = a.ask.text, fgWarn
 	case a.esc:
@@ -838,6 +841,7 @@ func (a *App) helpLines() []help {
 		{"1  2", "Changes, History"}, {"3", third}, {"b", "show or hide the sidebar"},
 		{"{  }, or drag its edge", "narrower, wider sidebar"}, {"Tab", "between sidebar and diff"},
 		{"/  Ctrl+S  Ctrl+R", "search; again for next, previous"},
+		{":", "go to a line, such as 120 or 120:8"},
 		{"f", "changed lines or full files"}, {"s", "side by side or unified; on a page, one or two"},
 		{"v", "a page of a Markdown file or description, or its text"},
 		{"R", "resolve the conflicts of a file"},

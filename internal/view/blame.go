@@ -82,7 +82,7 @@ func (a *App) watchLine() {
 		a.closePanel()
 	}
 	switch {
-	case !ok || a.searching || a.refreshing || a.asking != nil && a.asking.about == v:
+	case !ok || a.Typing() || a.refreshing || a.asking != nil && a.asking.about == v:
 		a.unrest()
 		return
 	case a.resting != nil && *a.resting == v:

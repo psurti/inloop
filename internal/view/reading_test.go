@@ -558,8 +558,11 @@ func TestReadingNeverMeetsGit(t *testing.T) {
 		default:
 			d.Key(keys[r.Intn(len(keys))])
 		}
+		if r.Intn(40) == 0 {
+			d.goAnywhere(r)
+		}
 		if r.Intn(25) == 0 { // to a name, and along it
-			for d.help || d.searching || d.ask != nil {
+			for d.help || d.Typing() || d.ask != nil {
 				d.Key("ctrl+g")
 			}
 			if r.Intn(2) == 0 {

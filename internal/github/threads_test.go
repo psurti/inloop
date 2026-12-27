@@ -104,3 +104,49 @@ func TestMostThreads(t *testing.T) {
 		t.Error(len(ts), more, err)
 	}
 }
+
+// GitHub keeps the old line of a comment that was written on an earlier
+// version, and names that version.
+func TestThreadEarlier(t *testing.T) {
+	h, c := client(t)
+	ctx := context.Background()
+	id := h.Git("rev-parse", "main")
+	h.List(h.Pull(7, "A title", id))
+	ps, _, err := c.List(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	on := func(commit any, hunk string, kv ...any) map[string]any {
+		x := h.Thread("a", 5, "ann:x", "bob:y")
+		n := x["comments"].(map[string]any)["nodes"].([]map[string]any)[0]
+		n["commit"], n["diffHunk"] = commit, hunk
+		for i := 0; i < len(kv); i += 2 {
+			x[kv[i].(string)] = kv[i+1]
+		}
+		return x
+	}
+	old, now := map[string]any{"oid": strings.Repeat("1", 40)}, map[string]any{"oid": id}
+	const hunk = "@@ -1,4 +1,4 @@ @@\n one\r\n-two\n+2\n\n+last"
+	for i, w := range []struct {
+		x       map[string]any
+		earlier bool
+		hunk    string
+	}{
+		{on(old, hunk), true, "one|2||last"},
+		{on(old, hunk+"\n\\ No newline at end of file"), true, "one|2||last"},
+		{on(old, "@@ -1,2 +1 @@\n one\n-two", "diffSide", "LEFT"), true, "one|two"},
+		{on(old, hunk, "diffSide", "LEFT"), true, ""}, // it does not end there
+		{on(old, ""), true, ""},
+		{on(now, hunk), false, ""},
+		{on(nil, hunk), false, ""},
+		{on(old, hunk, "isOutdated", true), false, ""},
+		{on(old, hunk, "subjectType", "FILE"), false, ""},
+		{on(old, hunk, "line", nil), false, ""},
+	} {
+		h.Threads(7, id, w.x)
+		ts, _, err := c.Threads(ctx, ps[0])
+		if err != nil || len(ts) != 1 || ts[0].Earlier != w.earlier || strings.Join(ts[0].Hunk, "|") != w.hunk {
+			t.Errorf("%d: %+v %v", i, ts, err)
+		}
+	}
+}

@@ -23,8 +23,13 @@ type Thread struct {
 	FirstSide         int // of First and WasFirst
 	WasFirst, WasLine int
 	Code              string // the last line that it was written about, or ""
-	Comments          []Comment
-	Total             int // of comments, of which GitHub gave the first ones
+	// Earlier is true if the lines are those of an earlier version, and GitHub
+	// has not moved them. It does so only with the next push. Until then, the
+	// place must be found by Hunk: the lines of its side up to the last one.
+	Earlier  bool
+	Hunk     []string
+	Comments []Comment
+	Total    int // of comments, of which GitHub gave the first ones
 }
 
 type Comment struct {
@@ -53,7 +58,7 @@ const threadsQuery = `query($owner: String!, $name: String!, $number: Int!, $aft
           startLine line originalStartLine originalLine
           comments(first: 100) {
             totalCount
-            nodes { author { login } createdAt body url state isMinimized minimizedReason diffHunk }
+            nodes { author { login } createdAt body url state isMinimized minimizedReason diffHunk commit { oid } }
           }
         }
       }
@@ -94,6 +99,7 @@ type threadNode struct {
 			IsMinimized      bool
 			MinimizedReason  string
 			DiffHunk         string
+			Commit           *struct{ Oid string }
 		}
 	}
 }
@@ -128,7 +134,7 @@ func (c *Client) Threads(ctx context.Context, p Pull, also ...string) (ts []Thre
 		}
 		for i := range q.ReviewThreads.Nodes {
 			if x := &q.ReviewThreads.Nodes[i]; !x.IsResolved || slices.Contains(also, x.ID) {
-				ts = append(ts, x.thread())
+				ts = append(ts, x.thread(p.HeadID))
 			}
 		}
 		n += len(q.ReviewThreads.Nodes)
@@ -143,7 +149,7 @@ func (c *Client) Threads(ctx context.Context, p Pull, also ...string) (ts []Thre
 	}
 }
 
-func (x *threadNode) thread() Thread {
+func (x *threadNode) thread(head string) Thread {
 	t := Thread{ID: x.ID, Resolved: x.IsResolved, Path: x.Path, Side: 1, OnFile: x.SubjectType == "FILE", Outdated: x.IsOutdated,
 		First: x.StartLine, Line: x.Line, WasFirst: x.OriginalStartLine, WasLine: x.OriginalLine, Total: x.Comments.TotalCount}
 	if x.DiffSide == "LEFT" {
@@ -162,6 +168,10 @@ func (x *threadNode) thread() Thread {
 	}
 	if t.WasFirst == 0 {
 		t.WasFirst = t.WasLine
+	}
+	// An outdated thread also names an earlier commit, but its line is moved.
+	if ns := x.Comments.Nodes; len(ns) > 0 && ns[0].Commit != nil && ns[0].Commit.Oid != head && !t.OnFile && !t.Outdated && t.Line > 0 {
+		t.Earlier, t.Hunk = true, sideOf(ns[0].DiffHunk, t.Side)
 	}
 	for i, n := range x.Comments.Nodes {
 		c := Comment{Author: "ghost", Time: n.CreatedAt, Body: strings.TrimRight(strings.ReplaceAll(n.Body, "\r\n", "\n"), " \t\n"), URL: n.URL, Unsent: n.State == "PENDING"}
@@ -182,4 +192,28 @@ func (x *threadNode) thread() Thread {
 		t.Comments = append(t.Comments, c)
 	}
 	return t
+}
+
+// sideOf gives the lines of a hunk that one side has. There are none if the
+// hunk does not end on that side.
+func sideOf(hunk string, side int) (ls []string) {
+	if hunk == "" {
+		return nil
+	}
+	ends := false
+	for l := range strings.SplitSeq(hunk, "\n") {
+		if l == "" { // an empty line without its space
+			l = " "
+		}
+		if l[0] == '\\' || strings.HasPrefix(l, "@@") {
+			continue
+		}
+		if ends = l[0] == ' ' || l[0] == "-+"[side]; ends {
+			ls = append(ls, strings.TrimSuffix(l[1:], "\r"))
+		}
+	}
+	if !ends {
+		return nil
+	}
+	return ls
 }

@@ -18,7 +18,7 @@ type drafting struct {
 	drafts  []*draft.Draft
 	mine    map[*github.Thread]*draft.Draft // threads that are only a draft
 	replies map[*github.Thread]*draft.Draft
-	lost    map[*github.Thread]bool // drafts whose lines are not there any more
+	lost    map[*github.Thread]bool // those whose lines are not there any more
 }
 
 const lostPlace = "its lines have changed or are far from a change now, so it has lost its place"
@@ -98,12 +98,22 @@ func (k *talk) ownThreads() (ts []*github.Thread) {
 	return ts
 }
 
-// settle finds the lines of the drafts, in the files whose text is known.
+// settle finds the lines of the drafts, and of comments on an earlier version,
+// in the files whose text is known.
 func (k *talk) settle(d *document) {
 	for f, ts := range k.of {
 		for _, t := range ts {
 			o := k.mine[t]
 			switch {
+			case o == nil && t.Earlier:
+				t.First, t.Line = t.WasFirst, t.WasLine
+				if f.loaded || f.message {
+					t.First, t.Line = 0, 0
+					if f.hasText() && !f.message {
+						t.First, t.Line = findEarlier(f.text.SideLines(t.Side), t)
+					}
+				}
+				k.lost[t] = t.Line == 0
 			case o == nil:
 			case o.Thread != "": // the comment was deleted, unless it is not read yet
 				k.lost[t] = k.read && !k.more
@@ -149,6 +159,34 @@ func find(t *doc.Text, d *draft.Draft) (first, last int) {
 		}
 	}
 	return first, last
+}
+
+// findEarlier gives the first and last line of a text that a comment on an
+// earlier version is about, or 0 if they are not certain. GitHub gives only the
+// lines before them, so these must be the same too, and in one place.
+func findEarlier(text []string, t *github.Thread) (first, last int) {
+	more := t.WasLine - t.WasFirst // lines before the last one
+	h := t.Hunk
+	if t.FirstSide != t.Side || more < 0 || more >= len(h) {
+		return 0, 0
+	}
+	best := min(more+1+draft.Around, len(h)) - 1
+	for i := range text {
+		n := 0
+		for n < len(h) && n <= i && strings.TrimSuffix(text[i-n], "\r") == h[len(h)-1-n] {
+			n++
+		}
+		switch {
+		case n > best:
+			best, last = n, i+1
+		case n == best:
+			last = 0
+		}
+	}
+	if last == 0 {
+		return 0, 0
+	}
+	return last - more, last
 }
 
 // wrote is true if a draft was written on the version that a document shows.

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"zm/internal/github"
 	"zm/internal/testrepo"
 )
 
@@ -790,5 +791,80 @@ func TestCommentAsWritten(t *testing.T) {
 	d.press("C").has("<b>raw</b>", "This comment has no text")
 	if strings.Contains(d.screen(), "\x1b") {
 		t.Error("a control character is on the screen")
+	}
+}
+
+// earlier makes a thread that was written on another version, on a line of it.
+func earlier(h *testrepo.Hub, path string, line int, hunk, text string, kv ...any) map[string]any {
+	x := with(h.Thread(path, line, "ann:"+text), kv...)
+	with(x["comments"].(map[string]any)["nodes"].([]map[string]any)[0], "commit", map[string]any{"oid": strings.Repeat("1", 40)}, "diffHunk", hunk)
+	return x
+}
+
+// GitHub gives the old line for a comment on an earlier version. It is shown
+// beside its code, or at the header if that is not certain.
+func TestCommentOnEarlierVersion(t *testing.T) {
+	const top = "@@ -17,7 +17,7 @@\n"
+	for _, w := range []int{70, 170} {
+		d, _, _ := talked(t, w, 40, func(h *testrepo.Hub) []map[string]any {
+			return []map[string]any{
+				earlier(h, "a.txt", 20, top+" line 27\n line 28\n line 29\n-line 30\n+thirty", "It moved"),
+				earlier(h, "a.txt", 23, top+" line 28\n line 29\n-line 30\n+thirty\n line 31\n line 32\n line 33", "Several lines", "startLine", 31, "originalStartLine", 21),
+				earlier(h, "a.txt", 29, top+" line 26\n line 27\n line 28\n+something else", "It is gone"),
+				earlier(h, "b.txt", 35, top+" line 37\n line 38\n line 39\n-line 40", "On the old text", "diffSide", "LEFT"),
+				earlier(h, "gone.txt", 2, top+" line 1\n+line 2", "On a restored file"),
+			}
+		})
+		d.has("Comments: 5 unresolved, 1 of them here")
+		if n := strings.Count(d.screen(), dot); n != 3 {
+			t.Errorf("%d marks:\n%s", n, d.screen())
+		}
+		d.goTo("thirty")
+		if !dotted(d.here(), "thirty") {
+			t.Errorf("no mark: %q", d.here())
+		}
+		d.press("C").opened()
+		d.has("It moved")
+		d.hasNot("earlier version")
+		d.press("esc", "N", "C").has("Several lines", "on lines 31 to 33")
+		if !dotted(d.here(), "line 33") {
+			t.Errorf("no mark: %q", d.here())
+		}
+		d.press("esc", "N", "C").has("On the old text")
+		if !strings.Contains(d.here(), "line 40") {
+			t.Errorf("no mark: %q", d.here())
+		}
+		d.press("esc", "home", "C").has("On a restored file", "gone.txt \u00b7 was on line 2 \u00b7 written on an earlier version")
+		d.press("esc", "N", "C").has("It is gone", "was on line 29 \u00b7 written on an earlier version", "It was written about: something else")
+	}
+}
+
+func TestFindEarlier(t *testing.T) {
+	text := strings.Split("a b c } x a b c } y q b c } z only", " ")
+	for _, c := range []struct {
+		hunk     string
+		more     int
+		from, to int
+	}{
+		{"x a b c }", 0, 9, 9},
+		{"y a b c }", 0, 0, 0}, // twice, and never all of it
+		{"a b c }", 0, 0, 0},
+		{"q b c }", 0, 14, 14},
+		{"? c } z", 0, 0, 0}, // the lines before have changed
+		{"b c } z", 1, 14, 15},
+		{"? c } z", 1, 0, 0},
+		{"only", 0, 16, 16}, // where the hunk begins
+		{"}", 0, 0, 0},
+		{"a", 1, 0, 0},
+		{"", 0, 0, 0},
+	} {
+		x := &github.Thread{Side: 1, FirstSide: 1, WasFirst: 50, WasLine: 50 + c.more, Hunk: strings.Fields(c.hunk)}
+		if from, to := findEarlier(text, x); from != c.from || to != c.to {
+			t.Errorf("%q: %d to %d", c.hunk, from, to)
+		}
+	}
+	x := &github.Thread{Side: 1, FirstSide: 0, WasFirst: 50, WasLine: 50, Hunk: []string{"only"}}
+	if _, to := findEarlier(text, x); to != 0 {
+		t.Error("a range across both sides")
 	}
 }

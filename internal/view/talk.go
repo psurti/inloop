@@ -215,6 +215,9 @@ func (a *App) about(t *github.Thread) string {
 		s = append(s, "about the whole file")
 	case t.Line == 0 && t.WasLine > 0:
 		s = append(s, "was on "+lines(t.WasFirst, t.WasLine))
+		if t.Earlier {
+			s = append(s, "written on an earlier version")
+		}
 	case t.Line > 0 && (t.First != t.Line || t.FirstSide != t.Side || f.lineOf(t) == 0):
 		s = append(s, "on "+lines(t.First, t.Line))
 	}

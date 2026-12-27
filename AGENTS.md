@@ -58,7 +58,8 @@ keys or pages, also run `make screens`. Report what failed or was skipped.
 | `internal/doc` | Changed files and their text. Runs no commands, knows nothing about the screen |
 | `internal/files` | Reads files and folders that the user names by path, without git. Never writes |
 | `internal/git` | Reads repositories through the `git` command. Only `write.go` has commands that change one |
-| `internal/github` | Reads pull requests through `gh`. Never changes anything on GitHub |
+| `internal/draft` | Keeps comments that the user has not sent, and the record of a review being sent, outside the repository. Runs no commands |
+| `internal/github` | Reads pull requests through `gh`. Only `send.go` has requests that change something on GitHub |
 | `internal/lsp` | Asks language servers about names |
 | `internal/merge` | Decisions about a conflicted file. Runs no commands, writes no files |
 | `internal/resolve` | Writes resolved files and their index entries |
@@ -72,7 +73,8 @@ keys or pages, also run `make screens`. Report what failed or was skipped.
 Keep these boundaries. In particular:
 
 - Only resolving conflicts may change the user's files. zm never commits, continues or
-  aborts, and sends nothing to GitHub.
+  aborts. To GitHub it sends only comments that the user wrote and confirmed in the list of `S`.
+- Never test sending on a real pull request. `internal/testrepo` has a stand-in that takes reviews.
 - Text from repositories, commands and GitHub can hold control characters. Print it
   outside the full-screen view, such as to stderr, only through `doc.Clean`.
 - Prefer single keys for new actions in the diff view. Update the `?` help and the key

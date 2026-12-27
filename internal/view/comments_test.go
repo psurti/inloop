@@ -70,6 +70,7 @@ func talked(t *testing.T, w, h int, threads func(h *testrepo.Hub) []map[string]a
 	head := hub.Topic("first", map[string]string{"a.txt": numbered(60, "30=thirty"), "b.txt": strings.Replace(numbered(60), "line 40\n", "", 1), "doc.md": "# Title\n\nnew text\n\nmore\n"})
 	hub.List(hub.Pull(1, "The first", head))
 	hub.Threads(1, head, threads(hub)...)
+	hub.Desk.Do(func(k *testrepo.Desk) { k.Head = head })
 	d := review(t, hub.Mine.Dir, w, h)
 	d.press("enter")
 	return d, hub, head
@@ -782,7 +783,7 @@ func TestCommentAsWritten(t *testing.T) {
 	})
 	for _, f := range d.doc.files {
 		for _, th := range d.doc.talk.of[f] {
-			d.doc.talk.docs[&th.Comments[0]] = nil
+			d.doc.talk.docs[th.Comments[0].Body] = nil
 		}
 	}
 	d.goTo("thirty")

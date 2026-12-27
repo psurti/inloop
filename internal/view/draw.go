@@ -26,7 +26,7 @@ func (a *App) Frame() *Frame {
 	base := Style{FG: fgText, BG: bgMain}
 	f := newFrame(max(a.W, 1), max(a.H, 1), base)
 	f.Theme = a.theme
-	if a.W < 40 || a.H < 10 {
+	if a.tooSmall() {
 		f.text(0, 0, a.W, "Please enlarge the window", base)
 		f.settle()
 		return f
@@ -51,6 +51,7 @@ func (a *App) Frame() *Frame {
 	}
 	a.drawPanel(f)
 	a.drawBottom(f)
+	a.drawList(f)
 	if a.help {
 		a.drawHelp(f)
 	}
@@ -312,10 +313,10 @@ func (a *App) drawHead(f *Frame, x, y, w, fi int, c look) {
 		dir, name = d.Path[:i+1], d.Path[i+1:]
 	}
 	k = f.text(k, y, n, name, st)
-	if c := a.notedIn(d); c > 0 {
+	if s := a.countsIn(d); s != "" {
 		b := mut
 		b.FG = fgAccent
-		k = f.text(k+1, y, n, plural(c, "comment", "comments"), b)
+		k = f.text(k+1, y, n, s, b)
 	}
 	extra := dir
 	if d.OldPath != d.Path {
@@ -433,9 +434,9 @@ func (a *App) drawUnified(f *Frame, x, y, w int, d *file, r *vrow, in int, c loo
 		if r.b >= 0 {
 			n = d.text.Number(r.unit, 1)
 		}
-		noted := len(a.on(d, r.unit, r.a, r.b)) > 0
+		ts := a.on(d, r.unit, r.a, r.b)
 		at, mark := x, x
-		if noted {
+		if len(ts) > 0 {
 			at, mark = markAt(x, gutterUni, o, n)
 		}
 		if o > 0 {
@@ -445,8 +446,8 @@ func (a *App) drawUnified(f *Frame, x, y, w int, d *file, r *vrow, in int, c loo
 			f.text(at+6, y, x+12, fmt.Sprintf("%5d", n), num)
 		}
 		f.text(x+12, y, x+13, sign, num)
-		if noted {
-			drawMark(f, mark, y, st)
+		if len(ts) > 0 {
+			a.drawMark(f, mark, y, st, ts)
 		}
 	}
 	a.drawCode(f, x+gutterUni, y, a.cfg.width(r), d, r, l, side, in, st)
@@ -510,15 +511,15 @@ func (a *App) drawSideCode(f *Frame, x, y, w int, d *file, r *vrow, l int32, sid
 		l := [2]int32{-1, -1}
 		l[side] = r.line(side)
 		no := d.text.Number(r.unit, side)
-		noted := len(a.on(d, r.unit, l[0], l[1])) > 0
+		ts := a.on(d, r.unit, l[0], l[1])
 		at, mark := x, x
-		if noted {
+		if len(ts) > 0 {
 			at, mark = markAt(x, gutter, no, 0)
 		}
 		f.text(at, y, x+6, fmt.Sprintf("%5d", no), n)
 		f.text(x+6, y, x+7, sign, n)
-		if noted {
-			drawMark(f, mark, y, st)
+		if len(ts) > 0 {
+			a.drawMark(f, mark, y, st, ts)
 		}
 	}
 	a.drawCode(f, x+gutter, y, a.cfg.width(r), d, r, l, side, in, st)
@@ -859,7 +860,7 @@ func (a *App) helpLines() []help {
 		return append(append(move, own...), both...)
 	}
 	if a.hub != nil {
-		both = append([]help{{"C", "the comments on the line"}, {"N  P", "next, previous unresolved comment"}}, both...)
+		both = append([]help{{"C", "the comments on the line"}, {"a", "write a comment or a reply"}, {"S", "list your comments, to send them"}, {"N  P", "next, previous unresolved comment"}}, both...)
 	}
 	return append(append(move, []help{
 		{"n  p", "next, previous change"}, {"]  [", "next, previous file"},
@@ -922,3 +923,6 @@ func (a *App) drawHelp(f *Frame) {
 		f.text(x+30, y+2+i, x+w-1, h.what, st)
 	}
 }
+
+// tooSmall is true if the window shows only a request to enlarge it.
+func (a *App) tooSmall() bool { return a.W < 40 || a.H < 10 }

@@ -27,7 +27,10 @@ type talk struct {
 	// Threads by the file they are on. Those on files that are no longer
 	// changed are with the text at the top.
 	of   map[*file][]*github.Thread
-	docs map[*github.Comment]*page.Doc // finished texts, or nil to show one as written
+	docs map[string]*page.Doc // finished texts, or nil to show one as written
+
+	threads []github.Thread // as GitHub gave them
+	drafting
 }
 
 // spot is a place with comments, in the order of the screen: before all rows
@@ -41,6 +44,7 @@ func (s spot) compare(t spot) int {
 const (
 	totalRow = "Comments: "
 	notPull  = "Comments are shown only in the pull requests of zm review"
+	notHere  = "Comments belong to the pull request. Press 3 for it"
 )
 
 // readTalk asks GitHub for the comments of a pull request.
@@ -54,31 +58,45 @@ func (a *App) readTalk(d *document) {
 	n := a.talkN
 	k := d.talk
 	k.reading, k.newer, k.err = true, false, ""
-	a.sayTotal(d)
+	a.readDrafts(d) // another zm can have changed them
+	also := k.answered()
 	a.overNet(func() {
 		defer stop()
-		ts, more, err := a.hub.Threads(ctx, *d.pull)
+		ts, more, err := a.hub.Threads(ctx, *d.pull, also...)
 		a.post(func() {
 			if n != a.talkN || a.cmpDoc != d { // asked again, or another one is open
 				return
 			}
 			k.reading = false
+			fail := func(s string) {
+				for _, sent := range []string{"Sent ", "Sent, ", wasSent} { // that must not disappear
+					if strings.HasPrefix(a.msg, sent) {
+						s = a.msg + ". " + s
+						break
+					}
+				}
+				a.warn(s)
+			}
 			switch {
 			case err == nil:
-				k.read, k.more = true, more
-				k.place(d, ts)
+				k.read, k.more, k.threads = true, more, ts
+				k.place(d)
 				if a.panel != nil && a.panel.talk != nil { // it shows the earlier ones
 					a.closePanel()
 				}
 			case errors.Is(err, github.ErrNewer):
 				if k.newer = true; !a.pulling && k.closed == "" { // or the new version is on its way
-					a.warn("This pull request has new commits. Press r for them and their comments")
+					s := "This pull request has new commits. Press r for them and their comments"
+					if strings.HasPrefix(a.msg, "Sent ") {
+						s = "The pull request has new commits. Press r for them and all comments"
+					}
+					fail(s)
 				}
 			case k.read:
-				a.warn("The comments are not refreshed: " + err.Error())
+				fail("The comments are not refreshed: " + err.Error())
 			default:
 				k.err = err.Error()
-				a.warn("The comments could not be read: " + k.err)
+				fail("The comments could not be read: " + k.err)
 			}
 			a.sayTotal(d)
 		})
@@ -98,36 +116,43 @@ func (a *App) noNewTalk(err error) {
 // after a new title, until they have been read again.
 func (a *App) takeTalk(old, next *document) {
 	if o := old.talk; o.read && old.pull.HeadID == next.pull.HeadID && old.compare.Base == next.compare.Base {
-		var ts []github.Thread
-		for _, f := range old.files {
-			for _, t := range o.of[f] {
-				ts = append(ts, *t)
-			}
-		}
-		next.talk.read, next.talk.more = true, o.more
-		next.talk.place(next, ts)
+		next.talk.read, next.talk.more, next.talk.threads = true, o.more, o.threads
+		next.talk.place(next)
 	}
 }
 
-// place gives each thread its file.
-func (k *talk) place(d *document, ts []github.Thread) {
-	k.of, k.docs, k.total = map[*file][]*github.Thread{}, map[*github.Comment]*page.Doc{}, len(ts)
+// place gives each thread and each draft its file.
+func (k *talk) place(d *document) {
+	k.of, k.total = map[*file][]*github.Thread{}, 0
+	if k.docs == nil {
+		k.docs = map[string]*page.Doc{}
+	}
 	now, was := map[string]*file{}, map[string]*file{}
 	for _, f := range d.files {
 		if !f.message {
 			now[f.Path], was[f.OldPath] = f, f
 		}
 	}
-	for i := range ts {
-		f := now[ts[i].Path]
+	put := func(t *github.Thread) {
+		f := now[t.Path]
 		if f == nil {
-			f = was[ts[i].Path]
+			f = was[t.Path]
 		}
 		if f == nil {
 			f = d.files[0]
 		}
-		k.of[f] = append(k.of[f], &ts[i])
+		k.of[f] = append(k.of[f], t)
 	}
+	for _, t := range k.withReplies() {
+		if !t.Resolved {
+			k.total++
+		}
+		put(t)
+	}
+	for _, t := range k.ownThreads() {
+		put(t)
+	}
+	k.settle(d)
 }
 
 // sayTotal writes the total into the text at the top.
@@ -140,7 +165,7 @@ func (a *App) sayTotal(d *document) {
 		if k.total == 0 {
 			s = "none unresolved"
 		}
-		if n := len(k.of[m]); n > 0 {
+		if n, _ := k.counts(m); n > 0 {
 			s += ", " + strconv.Itoa(n) + " of them here"
 		}
 		if k.more {
@@ -150,6 +175,9 @@ func (a *App) sayTotal(d *document) {
 		s = "for a newer version"
 	case k.err != "":
 		s = "could not be read"
+	}
+	if n := len(k.drafts); n > 0 {
+		s += ", " + strconv.Itoa(n) + " not sent"
 	}
 	from := strings.Index(m.text.Buf, "\n"+totalRow) + 1 + len(totalRow)
 	to := from + strings.IndexByte(m.text.Buf[from:], '\n')
@@ -219,11 +247,17 @@ func markAt(x, gutter, first, second int) (numbers, mark int) {
 	return x, x + gutter - 1
 }
 
-// drawMark marks a line that has comments. Draw it after the numbers, because
-// they start with spaces.
-func drawMark(f *Frame, x, y int, st Style) {
+// drawMark marks a line that has comments, or only drafts. Draw it after the
+// numbers, because they start with spaces.
+func (a *App) drawMark(f *Frame, x, y int, st Style, ts []*github.Thread) {
 	st.FG, st.Bold = fgAccent, true
-	f.put(x, y, "\u25cf", 1, false, st)
+	s := "\u25cb"
+	for _, t := range ts {
+		if a.doc.talk.mine[t] == nil {
+			s = "\u25cf"
+		}
+	}
+	f.put(x, y, s, 1, false, st)
 }
 
 // spotOf gives the place of a line, for the present layout.
@@ -293,12 +327,21 @@ func (a *App) spots() (at []spot, ts []*github.Thread) {
 	return at, ts
 }
 
-// noTalk says why there are no comments to show. It is "" if there are some.
+// noTalk says why there are no comments to show. It is "" if there are some,
+// or drafts.
 func (a *App) noTalk() string {
+	if k := a.doc.talk; k != nil && len(k.drafts) > 0 {
+		return ""
+	}
+	return a.unread()
+}
+
+// unread says why there are no comments from GitHub.
+func (a *App) unread() string {
 	k := a.doc.talk
 	switch {
 	case k == nil && a.hub != nil && a.cmpDoc != nil:
-		return "Comments belong to the pull request. Press 3 for it"
+		return notHere
 	case k == nil:
 		return notPull
 	case k.read && k.total == 0 && k.more:
@@ -340,6 +383,9 @@ func (a *App) talkFrom(h spot, dir int, open bool) {
 	}
 	if i < 0 || i == len(at) {
 		a.msg = map[int]string{1: "This is the last comment", -1: "This is the first comment"}[dir]
+		if !a.doc.talk.read { // there are only drafts
+			a.msg = a.unread()
+		}
 		if open {
 			a.showTalk()
 		}

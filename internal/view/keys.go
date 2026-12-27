@@ -61,6 +61,10 @@ func (a *App) Key(k string) {
 			}
 		}
 	}
+	if a.openList() != nil {
+		a.listKey(k)
+		return
+	}
 	if a.help && a.helpKey(k) {
 		return
 	}
@@ -211,6 +215,10 @@ func (a *App) common(k string) bool {
 		a.showBlame()
 	case "C":
 		a.showTalk()
+	case "a":
+		a.write()
+	case "S":
+		a.listDrafts()
 	case "N":
 		a.nextTalk(1, false)
 	case "P":
@@ -499,6 +507,12 @@ func (a *App) Mouse(x, y int, b string) {
 	n := 3
 	if b == "up" {
 		n = -3
+	}
+	if l := a.openList(); l != nil { // a click must not reach what is behind it
+		if b == "up" || b == "down" {
+			l.top += n
+		}
+		return
 	}
 	sideW, y0 := a.sideW(), a.y0()
 	inBody := y >= y0 && y < a.H-1

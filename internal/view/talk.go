@@ -1,6 +1,7 @@
 package view
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -68,7 +69,9 @@ func (a *App) showTalk() {
 	}
 	if len(ts) == 0 {
 		if a.msg == "" {
-			a.msg = "There is no comment here. N goes to the next one, and P to the one before"
+			if a.msg = a.unread(); a.doc.talk.read {
+				a.msg = "There is no comment here. N goes to the next one, and P to the one before"
+			}
 		}
 		return
 	}
@@ -83,12 +86,12 @@ func (a *App) showTalk() {
 // done, they are shown as they were written.
 func (a *App) readBodies(p *panel) {
 	docs := a.doc.talk.docs
-	var need []*github.Comment
+	var need []string
 	for _, t := range p.talk.ts {
 		for i := range t.Comments {
 			c := &t.Comments[i]
-			if _, ok := docs[c]; !ok && c.Hidden == "" && c.Body != "" {
-				need = append(need, c)
+			if _, ok := docs[c.Body]; !ok && c.Hidden == "" && c.Body != "" && !slices.Contains(need, c.Body) {
+				need = append(need, c.Body)
 			}
 		}
 	}
@@ -98,17 +101,17 @@ func (a *App) readBodies(p *panel) {
 	a.background(func() {
 		got := make([]*page.Doc, len(need))
 		var wg sync.WaitGroup
-		for i, c := range need {
+		for i, s := range need {
 			wg.Go(func() {
-				if d, err := a.helper.Describe(c.Body); err == nil && len(d.Parts) > 0 {
+				if d, err := a.helper.Describe(s); err == nil && len(d.Parts) > 0 {
 					got[i] = d
 				}
 			})
 		}
 		wg.Wait()
 		a.post(func() {
-			for i, c := range need {
-				docs[c] = got[i]
+			for i, s := range need {
+				docs[s] = got[i]
 			}
 			p.ready, p.talk.rows = true, nil
 		})
@@ -125,6 +128,9 @@ func (a *App) talkKey(k string) bool {
 		a.closePanel()
 		return true
 	case "enter": // it would fold the file behind the panel
+		return true
+	case "a":
+		a.answer()
 		return true
 	case "N", "P":
 		dir := 1
@@ -147,6 +153,10 @@ func (a *App) talkKey(k string) bool {
 	case "Y":
 		for i := p.top; i < len(p.rows); i++ {
 			if c := p.rows[i].of; c != nil {
+				if c.URL == "" { // a draft
+					a.copy(c.Body, "Copied the text")
+					break
+				}
 				a.copy(c.URL, "Copied the comment's address")
 				break
 			}
@@ -180,6 +190,9 @@ func (a *App) scrollTalk(x, y, n int) bool {
 func (a *App) about(t *github.Thread) string {
 	var s []string
 	f := a.doc.files[a.panel.talk.at.file]
+	if n := len(a.panel.talk.ts); n > 1 { // for the question which one to answer
+		s = append(s, strconv.Itoa(slices.Index(a.panel.talk.ts, t)+1)+" of "+strconv.Itoa(n))
+	}
 	if f.message || t.Path != f.Path {
 		s = append(s, t.Path)
 	}
@@ -208,6 +221,12 @@ func (a *App) about(t *github.Thread) string {
 	if t.Outdated {
 		s = append(s, "outdated")
 	}
+	if t.Resolved {
+		s = append(s, "resolved")
+	}
+	if d := a.doc.talk.mine[t]; d != nil {
+		s = append(s, a.doc.talk.state(t, d)...)
+	}
 	return strings.Join(s, " \u00b7 ")
 }
 
@@ -230,7 +249,7 @@ func (a *App) build(p *talkPanel, w int) {
 		if s := a.about(t); s != "" {
 			add(s, muted)
 		}
-		if t.Outdated && t.Code != "" {
+		if (t.Outdated || a.doc.talk.lost[t]) && t.Code != "" {
 			add("It was written about: "+strings.TrimSpace(t.Code), muted)
 		}
 		for j := range t.Comments {
@@ -244,7 +263,7 @@ func (a *App) build(p *talkPanel, w int) {
 				head += " \u00b7 not sent"
 			}
 			add(head, strong)
-			d := p.doc.talk.docs[c]
+			d := p.doc.talk.docs[c.Body]
 			switch {
 			case c.Hidden != "":
 				add("Hidden on GitHub: "+c.Hidden, muted)
@@ -330,7 +349,7 @@ func (a *App) drawTalk(f *Frame) {
 		part := &r.d.Parts[r.line.Part]
 		a.drawSegs(f, x+2, y+i, end, r.line, part, r.lines.Shown(part), base, nil, matcher{}, false)
 	}
-	hint := "N and P go to the next and previous comment"
+	hint := "a answers. N and P go to the next and previous comment"
 	if p.shown < n {
 		hint = "Rows " + strconv.Itoa(p.top+1) + " to " + strconv.Itoa(p.top+p.shown) + " of " + strconv.Itoa(n) + ". Ctrl+V shows more, Page Up goes back"
 	}

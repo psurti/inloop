@@ -41,9 +41,10 @@ usage: zm                                      uncommitted changes and history
   zm -r main...feature      what feature changed since it left main
 
 zm review needs GitHub's command gh, and fetches the commits of each pull request
-that you open. It creates no branch, and sends nothing to GitHub. To follow names
-through the code, or to open a file in the editor, it checks out the pull request in a
-temporary worktree, and removes that when it ends.
+that you open. It creates no branch. It sends only comments that you write there,
+after you confirm a list of them. To follow names through the code, or to open a file
+in the editor, it checks out the pull request in a temporary worktree, and removes that
+when it ends.
 
 zm PATH shows a file as it is now, inside or outside a repository, and Markdown as a
 page. It shows no changes. For a file called review, type zm ./review, because zm review

@@ -107,12 +107,18 @@ type Hub struct {
 	Mine   *Repo // the user's clone, with it as origin
 	folder string
 	told   map[int]bool // the pull requests with threads that a test has set
+	Desk   *Desk
 }
 
 const script = `#!/bin/sh
 d=%q
 all="$*"
 echo "$all" >> "$d/asked"
+case "$all" in *"--input -")
+	f=$(mktemp "$d/ask.XXXXXX"); cat > "$f"; mv "$f" "$f.q"
+	while [ ! -e "$f.a" ]; do sleep 0.01; done
+	cat "$f.a"; cat "$f.e" >&2; exit "$(cat "$f.s")" ;;
+esac
 case "$all" in
 *statusCheckRollup*after=*) f="checks-${all##*after=}" ;;
 *statusCheckRollup*) c="${all##*commit=}"; f="checks-${c%%%% *}" ;;
@@ -159,6 +165,7 @@ func NewHub(t testing.TB) *Hub {
 	h.Answer("waiting", "[]")
 	h.Answer("nochecks", h.ChecksPage(""))
 	h.Answer("name", `{"url":"https://github.com/acme/app"}`)
+	h.Desk = newDesk(t, h.folder)
 	return h
 }
 
@@ -218,9 +225,11 @@ func (h *Hub) Pull(n int, title, head string) map[string]any {
 	if !h.told[n] {
 		h.Answer(fmt.Sprint("threads-", n), h.ThreadsPage(head, ""))
 	}
+	base := h.Git("rev-parse", "main")
+	h.Desk.Do(func(d *Desk) { d.BaseID = base })
 	return map[string]any{"number": n, "title": title, "author": map[string]any{"login": "octocat"}, "body": "What it does\r\nand why",
 		"url": fmt.Sprint("https://github.com/acme/app/pull/", n), "baseRefName": "main", "headRefName": fmt.Sprint("topic-", n),
-		"baseRefOid": h.Git("rev-parse", "main"), "headRefOid": head, "isDraft": false, "createdAt": "2026-12-01T10:00:00Z", "state": "OPEN"}
+		"baseRefOid": base, "headRefOid": head, "isDraft": false, "createdAt": "2026-12-01T10:00:00Z", "state": "OPEN"}
 }
 
 // List makes gh answer with these pull requests.
@@ -265,7 +274,7 @@ func (h *Hub) Thread(path string, line int, comments ...string) map[string]any {
 			"url": fmt.Sprintf("https://github.com/acme/app/pull/1#%s-%d-%d", path, line, i), "state": "SUBMITTED", "isMinimized": false, "minimizedReason": nil,
 			"diffHunk": "@@ -1 +1 @@\n context\n+the earlier code"})
 	}
-	return map[string]any{"isResolved": false, "isOutdated": false, "subjectType": "LINE", "path": path, "diffSide": "RIGHT",
+	return map[string]any{"id": fmt.Sprintf("PRRT_%s_%d_%s", path, line, strings.Join(comments[:min(1, len(comments))], "")), "isResolved": false, "isOutdated": false, "subjectType": "LINE", "path": path, "diffSide": "RIGHT",
 		"startLine": nil, "line": line, "originalStartLine": nil, "originalLine": line, "comments": map[string]any{"totalCount": len(cs), "nodes": cs}}
 }
 

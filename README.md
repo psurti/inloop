@@ -13,7 +13,7 @@ Files outside a repository can be read too.
 Only resolving conflicts changes your files. Opening a pull request adds its commits
 to `.git`, without a branch or tag. Following a name in it, or `o`, also checks out its
 files in a temporary worktree, which zm removes when it ends. zm never commits, continues
-or aborts, and sends nothing to GitHub.
+or aborts. To GitHub it sends only comments that you wrote, after you confirm them.
 
 ## Use
 
@@ -68,7 +68,9 @@ Press `?` for all keys. The main ones:
 | `o` | Open the file in the editor git uses, at the cursor in Vim and VS Code, and at the line in others |
 | `B` | Show the message of the commit that last changed the line. The bottom line names that commit when the cursor rests. Enter opens it at that line, and Backspace leads back. `B` on its old text goes further back |
 | `C` | In a pull request: show the unresolved comments on the line. Such lines have a `●` before their number. On a file's header, those on the file. Ctrl+V and the Page keys scroll a long one |
-| `N` `P` | Next and previous unresolved comment, across files. With the comments open, show those there |
+| `a` | In a pull request: write a comment in your editor, on the line, on the lines selected with `m`, or on the file at its header. After `C`, write a reply. `a` there again changes it, and an empty text drops it. It stays on this computer, marked `○`, until you send it |
+| `S` | In a pull request: list all your comments that are not sent. `y` in that list sends them to GitHub, as one review. Nothing else does |
+| `N` `P` | Next and previous unresolved comment, or one of yours that is not sent, across files. With the comments open, show those there |
 | `w` `W` | Next and previous name in the code |
 | `d` | Go to the definition of the name at the cursor |
 | Backspace | Back to where you were |

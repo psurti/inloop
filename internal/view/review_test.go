@@ -160,7 +160,7 @@ func TestReviewKeys(t *testing.T) {
 			d.Mouse(3, 5, "release")
 			d.settle()
 			d.has("The first", "What it does")
-			d.press("?", "down", "down").has("the open pull request, or the list")
+			d.press("?", "down", "down", "down", "down").has("the open pull request, or the list")
 		})
 	}
 }

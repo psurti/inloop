@@ -39,6 +39,10 @@ type reviewing struct {
 	talkN   int          // goes up when comments are asked for
 	uncheck func()       // ends the reading of checks, or nil
 	checkN  int          // goes up when checks are asked for
+	out     *outbox      // the list of comments to send, or nil
+	sending bool         // the user has confirmed it
+	writing bool         // the editor for a comment is open, or about to be
+	strays  map[int]bool // pull requests outside the list whose drafts zm has mentioned
 	stop    func()       // ends the fetch for the one that is being opened
 	online  atomic.Int32 // tasks that use the network
 }
@@ -63,7 +67,11 @@ func (a *App) Close() []string {
 	for end := time.Now().Add(2 * time.Second); a.online.Load() > 0 && time.Now().Before(end); {
 		time.Sleep(5 * time.Millisecond)
 	}
-	return a.dropTrees()
+	notes := a.dropTrees()
+	if a.sending {
+		notes = append(notes, "your comments were being sent. S in the pull request finds out what became of them")
+	}
+	return notes
 }
 
 // newAsk starts to open something. It replaces whatever was still on its way.
@@ -116,6 +124,7 @@ func (a *App) readPulls() {
 				return
 			}
 			a.swapPulls(ps, more)
+			a.strayDrafts()
 			if a.cmpDoc == nil {
 				if a.pulled() && !first {
 					a.saidFresh()
@@ -259,6 +268,8 @@ func (a *App) swapPull(next *document) {
 		install: func() {
 			a.cmp, a.cmpDoc = next.compare, next
 			a.takeTalk(old, next)
+			a.readDrafts(next)
+			a.leftBehind(next)
 			a.readTalk(next)
 			a.takeChecks(old, next)
 			a.readChecks(next)
@@ -336,7 +347,9 @@ func (a *App) openPull(p github.Pull) {
 			}
 			d := pullDoc(p, c)
 			a.cmp, a.cmpDoc, a.fresh = c, d, nil
+			a.readDrafts(d)
 			a.open(d)
+			a.leftBehind(d)
 			a.back, a.ahead = nil, nil // they lead through another pull request
 			// The list may have been read again since the fetch began.
 			a.behind = !slices.Contains(a.pulls, p)

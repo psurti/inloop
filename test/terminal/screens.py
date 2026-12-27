@@ -45,16 +45,17 @@ func main() {}
 def pr(n,title,base,head): return dict(number=n,title=title,author={'login':'octocat'},body=BODY,url=f'https://github.com/acme/app/pull/{n}',baseRefName='main',headRefName='topic',baseRefOid=base,headRefOid=head,isDraft=n==2,createdAt='2026-12-01T10:00:00Z')
 json.dump([pr(3,'Not here yet',ids[0],'1'*40),pr(2,'Wide \u65e5\u672c title',ids[1],ids[2]),pr(1,'First',ids[0],ids[1])],open(T+'/list','w'))
 def comment(text): return dict(author={'login':'octocat'},createdAt='2026-12-02T10:00:00Z',body=text,url='https://github.com/acme/app',state='SUBMITTED',isMinimized=False,diffHunk='@@\n+x')
-def thread(line,*texts): return dict(isResolved=False,isOutdated=False,subjectType='LINE',path='a.go',diffSide='RIGHT',line=line,originalLine=line,comments=dict(totalCount=len(texts),nodes=[comment(t) for t in texts]))
+def thread(line,*texts): return dict(id=f'T{line}',isResolved=False,isOutdated=False,subjectType='LINE',path='a.go',diffSide='RIGHT',line=line,originalLine=line,comments=dict(totalCount=len(texts),nodes=[comment(t) for t in texts]))
 WIDE='Why \u65e5\u672c \U0001f44d\U0001f3fd?\n\n<b>Bold</b> \x1b[2J \u2764\ufe0f\n\n```suggestion\n\tline\n```\n'
 json.dump(dict(data=dict(repository=dict(pullRequest=dict(headRefOid=ids[2],reviewThreads=dict(pageInfo=dict(hasNextPage=False,endCursor=None),nodes=[thread(1,WIDE,'A reply'),thread(9,*[WIDE]*9)]))))),open(T+'/threads','w'))
 def run(name,result): return dict(name=name,conclusion=result,detailsUrl='https://github.com/acme/app',checkSuite=dict(databaseId=1,createdAt='2026-12-02T10:00:00Z',app={'name':'GitHub Actions'},workflowRun=dict(event='push',workflow={'name':'Tests'})))
 json.dump(dict(data=dict(repository=dict(object=dict(statusCheckRollup=dict(contexts=dict(pageInfo=dict(hasNextPage=False,endCursor=None),nodes=[run('\u65e5\u672c \U0001f44d\U0001f3fd \x1b[2J long '*9,'FAILURE'),run('Linux','CANCELLED'),run('Mac',None)])))))),open(T+'/checks','w'))
 tool('gh',f'case "$*" in *statusCheckRollup*) cat {T}/checks;; "api graphql"*) cat {T}/threads;; *review-requested*) echo \'[{{"number":1}}]\';; *) cat {T}/list;; esac\n')
+tool('editor',f'printf "Mine {WIDE[:6]}\\n\\033[2J\\n" > "$1"\necho written\n')
 tool('ssh',f'if (: </dev/tty) 2>/dev/null; then echo {ASK} >/dev/tty; read x </dev/tty; fi\necho "git@github.com: Permission denied (publickey)." >&2\nexit 255\n')
 for apple in (True,False):
   for w,h in ((120,30),(200,50)):
-    r=Z(R,w,h,apple,env=dict(PATH=B+':'+os.environ['PATH'],GIT_SSH_COMMAND=B+'/ssh',GIT_CONFIG_GLOBAL='/dev/null'),args=('review',)); wrong=[]
+    r=Z(R,w,h,apple,env=dict(HOME=tempfile.mkdtemp(),GIT_EDITOR=B+'/editor',PATH=B+':'+os.environ['PATH'],GIT_SSH_COMMAND=B+'/ssh',GIT_CONFIG_GLOBAL='/dev/null'),args=('review',)); wrong=[]
     def see(what):
         global tot
         b=r.check(); tot+=1
@@ -69,6 +70,7 @@ for apple in (True,False):
     see('Comments: 2 unresolved'); see('1 failed, 1 cancelled, 1 not finished at'); see('Tests / Linux'); r.key('N',.4); see('Comment 1 of 2'); r.key('C',.5); see('Suggested change'); see('A reply'); r.key('N',.5); see('Rows 1 to')
     for k in ('\x16','\x16','\x1b[5~','s','C','\x1b[6~'): r.key(k,.3); see('a.go')
     r.key('s',.3); r.key('\x1b[H',.3)
+    r.key('N',.3); r.key('C',.3); r.key('a',1); see('It is not sent'); see('2 comments, 1 not sent') if w>150 else see('not sent'); r.key('\x07',.3); r.key('\x0e',.3); r.key('a',1); see('\u25cb'); r.key('C',.5); see('Mine Why'); r.key('\x07',.3); r.key('\x1b[H',.3); see('2 unresolved, 2 not sent'); r.key('S',.6); see('Not sent: 2 comments'); see('Mine Why'); see('Asking GitHub') if r.row('cannot be sent')<0 else see('Esc goes back'); r.key('\x16',.3); see('Not sent: 2'); r.key('\x07',.3); see('2 unresolved, 2 not sent')
     r.key(']',.4); see('version 2'); r.key('1'); r.key('\r',.4); r.key('3',.4); see('version 2'); r.key('3',.3); see('First')
     r.key('\x07\x07q'); e=r.end(); bad+=len(wrong)
     if wrong or e: print('review',apple,w,h,'wrong',wrong,'exit',e); bad+=bool(e)

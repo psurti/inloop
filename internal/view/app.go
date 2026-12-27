@@ -743,6 +743,9 @@ func (a *App) schedule() {
 						a.lay[i] = nil
 					}
 				}
+				if d.talk != nil {
+					d.talk.settle(d)
+				}
 				a.count()
 			})
 		})

@@ -160,7 +160,7 @@ func (d *driver) line(y int) string { return strings.Split(d.screen(), "\n")[y] 
 
 func (d *driver) here() string { return d.line(d.cur - d.top + d.y0()) }
 
-func (d *driver) has(want ...string) {
+func (d *driver) has(want ...string) *driver {
 	d.t.Helper()
 	s := d.screen()
 	for _, w := range want {
@@ -168,6 +168,7 @@ func (d *driver) has(want ...string) {
 			d.t.Fatalf("%q is not on the screen:\n%s", w, s)
 		}
 	}
+	return d
 }
 
 func (d *driver) hasNot(bad ...string) {

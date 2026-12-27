@@ -1,5 +1,5 @@
-// Package github reads pull requests through GitHub's own command, gh. It only
-// asks questions, and never changes anything on GitHub.
+// Package github reads pull requests through GitHub's own command, gh. Only
+// send.go changes something on GitHub: it sends comments that the user confirmed.
 package github
 
 import (
@@ -49,12 +49,24 @@ func New(dir string) (*Client, error) {
 }
 
 func (c *Client) gh(ctx context.Context, args ...string) ([]byte, error) {
+	b, err := c.run(ctx, nil, args...)
+	if err != nil {
+		return nil, err
+	}
+	return b, nil
+}
+
+// run gives the output even if gh fails, because it can hold GitHub's reason.
+func (c *Client) run(ctx context.Context, in []byte, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.Limit)
 	defer cancel()
 	x := exec.CommandContext(ctx, "gh", args...)
 	x.Dir = c.Dir
 	x.WaitDelay = time.Second // a program that gh started may hold its output open
 	x.Env = append(os.Environ(), "GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1", "NO_COLOR=1", "CLICOLOR_FORCE=0", "GH_FORCE_TTY=")
+	if in != nil {
+		x.Stdin = bytes.NewReader(in)
+	}
 	var e bytes.Buffer
 	x.Stderr = &e
 	b, err := x.Output()
@@ -62,11 +74,11 @@ func (c *Client) gh(ctx context.Context, args ...string) ([]byte, error) {
 		return b, nil
 	}
 	if ctx.Err() == context.DeadlineExceeded {
-		return nil, fmt.Errorf("GitHub did not answer within %v", c.Limit)
+		return b, fmt.Errorf("GitHub did not answer within %v", c.Limit)
 	}
 	var exit *exec.ExitError
 	if errors.As(err, &exit) && exit.ExitCode() == 4 {
-		return nil, errors.New("gh is not logged in to GitHub. Run gh auth login")
+		return b, errors.New("gh is not logged in to GitHub. Run gh auth login")
 	}
 	m, _, _ := strings.Cut(strings.TrimSpace(e.String()), "\n")
 	m = strings.TrimPrefix(m, "gh: ") // gh api says it itself
@@ -78,7 +90,7 @@ func (c *Client) gh(ctx context.Context, args ...string) ([]byte, error) {
 	default:
 		m = "gh: " + m
 	}
-	return nil, errors.New(m)
+	return b, errors.New(m)
 }
 
 const fields = "number,title,author,body,url,baseRefName,headRefName,baseRefOid,headRefOid,isDraft,createdAt,isCrossRepository"
@@ -172,9 +184,14 @@ func (c *Client) One(ctx context.Context, address string) (p Pull, state string,
 }
 
 // Name gives the present name of a project, such as "github.com/owner/name",
-// which can differ from the one it is asked about. It is "" if not known.
+// which can differ from the one it is asked about. Without a project, it is that
+// of the folder. It is "" if not known.
 func (c *Client) Name(ctx context.Context, project string) string {
-	b, err := c.gh(ctx, "repo", "view", project, "--json", "url")
+	args := []string{"repo", "view", "--json", "url"}
+	if project != "" {
+		args = append(args, project)
+	}
+	b, err := c.gh(ctx, args...)
 	var a answer
 	if read(b, err, &a) != nil {
 		return ""

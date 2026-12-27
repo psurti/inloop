@@ -3,17 +3,20 @@ package github
 import (
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 )
 
-// Thread is an unresolved comment on a file, with its replies.
+// Thread is a comment on a file, with its replies.
 type Thread struct {
+	ID       string
 	Path     string
 	Side     int  // 0 for the old text, 1 for the new
 	OnFile   bool // it is about the whole file
 	Outdated bool
+	Resolved bool // only for those that Threads was asked for
 	// Lines count from 1. First and Line are 0 if GitHub has no place for the
 	// thread in the newest version. WasFirst and WasLine are where it began.
 	First, Line       int
@@ -46,7 +49,7 @@ const threadsQuery = `query($owner: String!, $name: String!, $number: Int!, $aft
       reviewThreads(first: 100, after: $after) {
         pageInfo { hasNextPage endCursor }
         nodes {
-          isResolved isOutdated subjectType path diffSide startDiffSide
+          id isResolved isOutdated subjectType path diffSide startDiffSide
           startLine line originalStartLine originalLine
           comments(first: 100) {
             totalCount
@@ -76,6 +79,7 @@ type threadsAnswer struct {
 }
 
 type threadNode struct {
+	ID                              string
 	IsResolved, IsOutdated          bool
 	SubjectType, Path, DiffSide     string
 	StartDiffSide                   string // "" for null
@@ -96,8 +100,8 @@ type threadNode struct {
 
 // Threads gives the unresolved threads of a pull request, and whether there
 // are more threads than it reads. It fails with ErrNewer unless all of them
-// belong to the version p.
-func (c *Client) Threads(ctx context.Context, p Pull) (ts []Thread, more bool, err error) {
+// belong to the version p. The threads in also are given even if they are resolved.
+func (c *Client) Threads(ctx context.Context, p Pull, also ...string) (ts []Thread, more bool, err error) {
 	s := strings.Split(p.Project(), "/")
 	if len(s) != 3 {
 		return nil, false, errors.New("the pull request has no usable address")
@@ -123,7 +127,7 @@ func (c *Client) Threads(ctx context.Context, p Pull) (ts []Thread, more bool, e
 			return nil, false, ErrNewer
 		}
 		for i := range q.ReviewThreads.Nodes {
-			if x := &q.ReviewThreads.Nodes[i]; !x.IsResolved {
+			if x := &q.ReviewThreads.Nodes[i]; !x.IsResolved || slices.Contains(also, x.ID) {
 				ts = append(ts, x.thread())
 			}
 		}
@@ -140,7 +144,7 @@ func (c *Client) Threads(ctx context.Context, p Pull) (ts []Thread, more bool, e
 }
 
 func (x *threadNode) thread() Thread {
-	t := Thread{Path: x.Path, Side: 1, OnFile: x.SubjectType == "FILE", Outdated: x.IsOutdated,
+	t := Thread{ID: x.ID, Resolved: x.IsResolved, Path: x.Path, Side: 1, OnFile: x.SubjectType == "FILE", Outdated: x.IsOutdated,
 		First: x.StartLine, Line: x.Line, WasFirst: x.OriginalStartLine, WasLine: x.OriginalLine, Total: x.Comments.TotalCount}
 	if x.DiffSide == "LEFT" {
 		t.Side = 0

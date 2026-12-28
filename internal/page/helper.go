@@ -23,7 +23,8 @@ const (
 	drawTask     = "draw"
 )
 
-const limit = 2 * time.Second
+// Limit is how long a hidden copy may work. Only tests change it, before Child.
+var Limit = 2 * time.Second
 
 // Child does the work of a hidden copy, if this process is one. It must be
 // called before anything else, and does not return in that case.
@@ -31,7 +32,7 @@ func Child() {
 	if len(os.Args) != 3 || os.Args[1] != hidden {
 		return
 	}
-	time.AfterFunc(limit+limit/2, func() { os.Exit(3) }) // zm may have gone
+	time.AfterFunc(Limit+Limit/2, func() { os.Exit(3) }) // zm may have gone
 	src, err := io.ReadAll(os.Stdin)
 	if err != nil {
 		os.Exit(1)
@@ -84,7 +85,7 @@ func (h *Helper) run(task, in string, env []string, out any) (warned bool, err e
 	if err != nil {
 		return false, err
 	}
-	ctx, cancel := context.WithTimeout(h.ctx, limit)
+	ctx, cancel := context.WithTimeout(h.ctx, Limit)
 	defer cancel()
 	c := exec.CommandContext(ctx, exe, hidden, task)
 	c.Env = append(os.Environ(), env...)

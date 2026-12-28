@@ -546,7 +546,7 @@ func TestDescribeLimits(t *testing.T) {
 			var b bytes.Buffer
 			gob.NewEncoder(&b).Encode(d)
 			d.Layout(80, noDrawing)
-			if s := time.Since(start); s > limit && !race || b.Len() > 20<<20 {
+			if s := time.Since(start); s > Limit && !race || b.Len() > 20<<20 {
 				t.Errorf("%q after %d bytes: %v, %d bytes", u, len(before), s, b.Len())
 			}
 		}

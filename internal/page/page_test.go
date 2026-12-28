@@ -15,6 +15,9 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	if race { // which makes a slow computer need more than zm's own limit
+		Limit = 10 * time.Second
+	}
 	Child()
 	// In a program with the race detector, each hidden copy sleeps a second at its end.
 	os.Setenv("GORACE", "atexit_sleep_ms=0 "+os.Getenv("GORACE"))
@@ -181,7 +184,7 @@ func TestSlow(t *testing.T) {
 	if _, err := h.Read(strings.Repeat("*a_ ", 100000)); err != errSlow {
 		t.Error("not stopped:", err)
 	}
-	if d := time.Since(began); d > 3*time.Second {
+	if d := time.Since(began); d > Limit+time.Second {
 		t.Error("stopped after", d)
 	}
 	if _, err := h.run("nonsense", "", nil, &Doc{}); err == nil {

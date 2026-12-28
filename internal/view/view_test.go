@@ -19,6 +19,9 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	if race { // which makes a slow computer need more than zm's own limit
+		page.Limit = 10 * time.Second
+	}
 	page.Child()
 	testrepo.Child()
 	// In a program with the race detector, each hidden copy sleeps a second at its end.

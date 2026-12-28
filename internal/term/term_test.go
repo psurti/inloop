@@ -73,3 +73,27 @@ func TestThemePlacesPicturesAgain(t *testing.T) {
 		}
 	}
 }
+
+func TestDetect(t *testing.T) {
+	for _, x := range []struct {
+		no, colorterm, session, term string
+		want                         colours
+	}{
+		{"", "", "", "xterm-256color", by256},
+		{"", "truecolor", "", "xterm-256color", full},
+		{"", "24bit", "", "xterm-256color", full},
+		{"", "", "a-b", "xterm-256color", full}, // Windows Terminal
+		{"", "", "a-b", "tmux-256color", by256},
+		{"", "", "a-b", "screen-256color", by256},
+		{"", "truecolor", "a-b", "tmux-256color", full},
+		{"1", "truecolor", "a-b", "xterm-256color", none},
+	} {
+		t.Setenv("NO_COLOR", x.no)
+		t.Setenv("COLORTERM", x.colorterm)
+		t.Setenv("WT_SESSION", x.session)
+		t.Setenv("TERM", x.term)
+		if got := detect(); got != x.want {
+			t.Errorf("%+v: %v", x, got)
+		}
+	}
+}

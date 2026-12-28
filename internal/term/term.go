@@ -30,6 +30,8 @@ func detect() colours {
 		return none
 	case strings.Contains(os.Getenv("COLORTERM"), "truecolor"), strings.Contains(os.Getenv("COLORTERM"), "24bit"):
 		return full
+	case os.Getenv("WT_SESSION") != "" && !strings.HasPrefix(os.Getenv("TERM"), "screen") && !strings.HasPrefix(os.Getenv("TERM"), "tmux"):
+		return full // Windows Terminal, which does not set COLORTERM in WSL. tmux and screen may have fewer
 	}
 	return by256
 }
@@ -185,7 +187,11 @@ func Run(a *view.App, wake <-chan struct{}) (sig os.Signal, err error) {
 		return nil, errors.New("zm needs a terminal: " + err.Error())
 	}
 	s := &screen{tty: &tty{Tty: dev}, mode: detect(), styles: map[view.Style]tcell.Style{}}
-	if s.Screen, err = tcell.NewTerminfoScreenFromTty(s.tty); err != nil {
+	var opts []tcell.TerminfoScreenOption
+	if s.mode == full { // tcell looks only at COLORTERM, and would send the nearest of 256
+		opts = append(opts, tcell.OptColors(1<<24))
+	}
+	if s.Screen, err = tcell.NewTerminfoScreenFromTty(s.tty, opts...); err != nil {
 		return nil, err
 	}
 	if err = s.Init(); err != nil {

@@ -21,6 +21,7 @@ import (
 func TestMain(m *testing.M) {
 	if race { // which makes a slow computer need more than zm's own limit
 		page.Limit = 10 * time.Second
+		patience = time.Minute
 	}
 	page.Child()
 	testrepo.Child()
@@ -32,6 +33,9 @@ func TestMain(m *testing.M) {
 	rest = 0 // tests wait for the answer anyway
 	os.Exit(m.Run())
 }
+
+// patience is how long a test waits before it says that zm is stuck.
+var patience = 20 * time.Second
 
 type driver struct {
 	*App
@@ -104,7 +108,7 @@ func (d *driver) idle() bool {
 // settle waits until nothing happens in the background.
 func (d *driver) settle() {
 	d.t.Helper()
-	end := time.Now().Add(20 * time.Second)
+	end := time.Now().Add(patience)
 	for d.Run(); !d.idle(); d.Run() {
 		if time.Now().After(end) {
 			var files []string
@@ -113,8 +117,8 @@ func (d *driver) settle() {
 					files = append(files, fmt.Sprintf("%s %c: page %v, next %v, missing %v, reading %v, waiting %v, queued %v, text %v, problem %q, group %v, facts %q, docs %v", f.Path, f.Status, f.md.paged, f.md.next, f.missing(), f.md.parsed.reading, f.waiting(), f.queued, f.hasText(), f.problem, f.Group, f.facts, f.md.parsed.docs))
 				}
 			}
-			d.t.Fatalf("still busy after 20 seconds: %d tasks, %d answers, started %v, refreshing %v, opening %v, seeking %q, late %v, searching %v, busy %q, logging %v, files %q",
-				d.running.Load(), d.waiting(), d.started, d.refreshing, d.opening, d.seeking, d.late != nil, d.searching, d.busy, d.logging, files)
+			d.t.Fatalf("still busy after %v: %d tasks, %d answers, started %v, refreshing %v, opening %v, seeking %q, late %v, searching %v, busy %q, logging %v, files %q",
+				patience, d.running.Load(), d.waiting(), d.started, d.refreshing, d.opening, d.seeking, d.late != nil, d.searching, d.busy, d.logging, files)
 		}
 		time.Sleep(time.Millisecond / 2)
 	}

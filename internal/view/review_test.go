@@ -57,7 +57,7 @@ func review(t testing.TB, dir string, w, h int) *driver {
 // until lets zm work until something is true, while other tasks may hang.
 func (d *driver) until(what string, ok func() bool) {
 	d.t.Helper()
-	for end := time.Now().Add(20 * time.Second); !ok(); time.Sleep(time.Millisecond) {
+	for end := time.Now().Add(patience); !ok(); time.Sleep(time.Millisecond) {
 		d.Run()
 		if time.Now().After(end) {
 			d.t.Fatalf("never: %s\n%s", what, d.screen())

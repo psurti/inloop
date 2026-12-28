@@ -232,7 +232,7 @@ func TestBlameIsAskedOnce(t *testing.T) {
 	count := func() int { b, _ := os.ReadFile(asked); return len(b) / 2 }
 	wait := func(d *driver, n int) {
 		t.Helper()
-		for end := time.Now().Add(10 * time.Second); count() < n; time.Sleep(time.Millisecond) {
+		for end := time.Now().Add(patience); count() < n; time.Sleep(time.Millisecond) {
 			if d.Run(); time.Now().After(end) {
 				t.Fatalf("git was asked %d times, not %d", count(), n)
 			}
@@ -284,7 +284,7 @@ func TestBlameEndsWithZm(t *testing.T) {
 	os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\ncase \"$*\" in *--no-textconv*--contents*) echo x >>'"+asked+"'; sleep 60 ;; esac\nexec '"+real+"' \"$@\"\n"), 0o755)
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	d := begin(t, g.Dir, 170, 40)
-	for end := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
+	for end := time.Now().Add(patience); ; time.Sleep(time.Millisecond) {
 		if d.Run(); !d.none() && !d.overText() {
 			d.Key("down")
 		}
@@ -414,7 +414,7 @@ func TestOneBlameAtATime(t *testing.T) {
 		d.Key(k)
 		d.Key("down")
 		n++
-		for end := time.Now().Add(10 * time.Second); strings.Count(log(), "<") < n; time.Sleep(time.Millisecond) {
+		for end := time.Now().Add(patience); strings.Count(log(), "<") < n; time.Sleep(time.Millisecond) {
 			if d.Run(); time.Now().After(end) {
 				t.Fatalf("blame %d did not start: %s", n, log())
 			}

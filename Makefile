@@ -12,7 +12,7 @@ GOVULNCHECK_VERSION ?= latest
 PROD_FLAGS := -trimpath -ldflags "-s -w"
 
 .DEFAULT_GOAL := build
-.PHONY: help build prod run install fmt fmt-check tidy tidy-check vet test race screens vuln check
+.PHONY: help build prod dist run install fmt fmt-check tidy tidy-check vet test race screens vuln check
 
 help: ## List the targets
 	@awk -F ':.*## ' '/^[a-z-]+:.*## / { printf "  %-12s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -22,6 +22,13 @@ build: ## Compile ./zm (the default)
 
 prod: ## Compile a smaller ./zm for everyday use, without debugging data
 	$(GO) build $(PROD_FLAGS) -o zm .
+
+dist: ## Compile zm for Apple and Intel Macs into dist/, as in a release
+	CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 $(GO) build $(PROD_FLAGS) -o dist/arm64/zm .
+	CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 $(GO) build $(PROD_FLAGS) -o dist/x86_64/zm .
+	tar -czf dist/zm-macos-arm64.tar.gz -C dist/arm64 zm
+	tar -czf dist/zm-macos-x86_64.tar.gz -C dist/x86_64 zm
+	cd dist && shasum -a 256 zm-macos-arm64.tar.gz zm-macos-x86_64.tar.gz > checksums.txt
 
 run: build ## Compile and open zm on REPO (default: this one)
 	cd "$(REPO)" && "$(CURDIR)/zm"

@@ -1,0 +1,91 @@
+# Checks zm, builds it for both kinds of Mac and publishes a GitHub release.
+#
+# Start it in one of two ways:
+#   - push a tag such as v1.2.3
+#   - run it by hand with a version. It then makes the tag, after the checks pass
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to tag and release, such as v1.2.3
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # Goes through the environment, so that no shell reads it as code.
+  TAG: ${{ inputs.version || github.ref_name }}
+
+jobs:
+  release:
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # Go and the check of the version need the tags
+          persist-credentials: false
+
+      - name: Check the version
+        run: |
+          # v2 and later would need /v2 in the module path, or Go ignores the tag.
+          if ! [[ $TAG =~ ^v[01]\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::The version must look like v1.2.3 or v1.2.3-rc.1, and start with v0 or v1"
+            exit 1
+          fi
+          if [[ $GITHUB_EVENT_NAME == workflow_dispatch ]]; then
+            if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+              echo "::error::The tag $TAG exists already"
+              exit 1
+            fi
+            # Only here for now, so that Go can read it. Publishing makes it on GitHub.
+            git tag "$TAG"
+          fi
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Check the code
+        env:
+          # The race tests of internal/view come near Go's limit of 10 minutes
+          # on a fast Mac, and this one is slower.
+          GOFLAGS: -timeout=60m
+        run: make check
+
+      - name: Build
+        run: |
+          make dist
+          built=$(dist/arm64/zm --version)
+          if [[ $built != "zm $TAG" ]]; then
+            echo "::error::The program says '$built' instead of 'zm $TAG'"
+            exit 1
+          fi
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          options=(--title "$TAG" --generate-notes)
+          if [[ $TAG == *-* ]]; then options+=(--prerelease); fi
+          if [[ $GITHUB_EVENT_NAME == workflow_dispatch ]]; then
+            options+=(--target "$GITHUB_SHA")
+          else
+            options+=(--verify-tag)
+          fi
+          gh release create "$TAG" dist/*.tar.gz dist/checksums.txt "${options[@]}"

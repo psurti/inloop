@@ -127,6 +127,24 @@ it changes while resolving conflicts are kept for 14 days. Only you can read the
 
 `make help` lists the rest.
 
+## Release
+
+A release has zm for Apple and Intel Macs. To make one, push a tag:
+
+    git tag v1.2.3 && git push origin v1.2.3
+
+Or run the Release workflow on GitHub with a version, which makes the tag after the checks
+pass:
+
+    gh workflow run release.yml -f version=v1.2.3
+
+A version such as `v1.2.3-rc.1` becomes a pre-release. To install the newest release:
+
+    gh release download -R psurti/zm -p "zm-macos-$(uname -m).tar.gz" -O - | tar -xz
+    ./zm --version
+
+macOS blocks a copy downloaded with a browser, because Apple has not notarized it.
+
 ## Documents
 
 Briefs, specs, decision records and reviews are in a separate repository, `zm-docs`,

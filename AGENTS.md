@@ -43,6 +43,7 @@ instead of forcing it.
     make fmt                      # format
     make test                     # all tests, with the speed checks
     make check                    # formatting, modules, vet, race tests, govulncheck, build
+    make dist                     # the files of a release, in dist/
     make screens REPO=path        # compare screens in a simulated terminal
     go test -run Name ./internal/view
 
@@ -94,3 +95,4 @@ Briefs, specs, decision records, reviews and guides belong in the separate repos
   prefix or full stop, such as "Move a cursor along the current line". The body says in
   plain words what changed for the user and why.
 - Push only when the user asks. `zm` goes only to `psurti/zm` on GitHub. `zm-docs` stays local.
+- Push a version tag or run the Release workflow only when the user asks. Both publish a release.

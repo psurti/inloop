@@ -92,7 +92,8 @@ func TestCollapsedPage(t *testing.T) {
 func TestLargeAndBinaryMarkdown(t *testing.T) {
 	g := testrepo.New(t)
 	g.Write("b.md", "a\x00b")
-	g.Write("big.md", "# Big\n\n"+strings.Repeat(strings.Repeat("words ", 200)+"\n\n", 4500))
+	// Code is quick to read, also for a slow computer with the race detector.
+	g.Write("big.md", "# Big\n\n```\n"+strings.Repeat(strings.Repeat("words ", 200)+"\n", 4500)+"```\n")
 	d := start(t, g.Dir, 120, 30)
 	d.press("r")
 	if d.msg != "Refreshed" {

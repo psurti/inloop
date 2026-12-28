@@ -205,9 +205,14 @@ func (h *Hub) Project() string {
 	return strings.TrimSpace(string(b))
 }
 
+// put writes a file at once, because gh may be reading it.
 func (h *Hub) put(name, text string) {
 	h.T.Helper()
-	if err := os.WriteFile(filepath.Join(h.folder, name), []byte(text), 0o644); err != nil {
+	p := filepath.Join(h.folder, name)
+	if err := os.WriteFile(p+".new", []byte(text), 0o644); err != nil {
+		h.T.Fatal(err)
+	}
+	if err := os.Rename(p+".new", p); err != nil {
 		h.T.Fatal(err)
 	}
 }
@@ -216,9 +221,9 @@ func (h *Hub) put(name, text string) {
 // "threads-1", or for the threads after a cursor, as in "threads-abc".
 func (h *Hub) Answer(f, text string) {
 	h.T.Helper()
-	os.Remove(filepath.Join(h.folder, f+".fail"))
-	os.Remove(filepath.Join(h.folder, f+".hang"))
 	h.put(f, text)
+	os.Remove(filepath.Join(h.folder, f+".fail"))
+	os.Remove(filepath.Join(h.folder, f+".hang")) // last, because gh goes on then
 }
 
 // Fail makes gh refuse a question.

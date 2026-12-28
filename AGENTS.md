@@ -69,6 +69,7 @@ keys or pages, also run `make screens`. Report what failed or was skipped.
 | `internal/view` | What is on the screen and what keys do. Knows nothing about the terminal library |
 | `internal/term` | The terminal: drawing, keys, mouse, clipboard, editor |
 | `internal/testrepo` | Throwaway repositories for tests |
+| `test/all` | Runs all tests for `make test` and `make race`, those of `internal/view` and `internal/git` in several processes. It lists the tests that measure time, which must run alone |
 | `test/terminal` | Python tests in a simulated terminal, using the `zmdebug` build |
 
 Keep these boundaries. In particular:

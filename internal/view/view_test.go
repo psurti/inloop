@@ -729,11 +729,13 @@ func TestMouse(t *testing.T) {
 
 // Whatever the user does, the current line stays on the screen, and changes of
 // view leave it on its row unless the start or end of the content is near.
-func TestAnything(t *testing.T) {
-	for seed := range int64(5) {
-		t.Run(fmt.Sprint(seed), func(t *testing.T) { anything(t, seed) })
-	}
-}
+//
+// It is one test for each seed, so that test/all can run them side by side.
+func TestAnything0(t *testing.T) { anything(t, 0) }
+func TestAnything1(t *testing.T) { anything(t, 1) }
+func TestAnything2(t *testing.T) { anything(t, 2) }
+func TestAnything3(t *testing.T) { anything(t, 3) }
+func TestAnything4(t *testing.T) { anything(t, 4) }
 
 // markup makes a random Markdown document.
 func markup(r *rand.Rand) string {

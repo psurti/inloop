@@ -62,10 +62,6 @@ jobs:
           cache: false
 
       - name: Check the code
-        env:
-          # The race tests of internal/view come near Go's limit of 10 minutes
-          # on a fast Mac, and this one is slower.
-          GOFLAGS: -timeout=60m
         run: make check
 
       - name: Build

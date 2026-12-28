@@ -55,10 +55,10 @@ vet: ## Look for likely mistakes, in the normal and debug builds
 	$(GO) vet -tags zmdebug ./...
 
 test: ## Run the tests, with the speed checks that race leaves out
-	$(GO) test ./...
+	$(GO) run ./test/all
 
 race: ## Run the tests with the race detector, some of them shortened
-	$(GO) test -race ./...
+	$(GO) run ./test/all -race
 
 screens: ## Compare zm's screens on REPO in a simulated terminal
 	$(GO) build -tags zmdebug -o zm-debug .

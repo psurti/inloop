@@ -2,13 +2,9 @@
 
 # zm
 
-**A small terminal viewer for git diffs and merge conflicts. ("zee mini")**
+**zm** (“zee mini”) is a fast, focused terminal viewer that makes Git diffs, merge conflicts, pull requests, and source files easier to understand. It combines side-by-side and unified views, Markdown pages, syntax highlighting, code navigation, and staged conflict resolution in one keyboard-driven interface—giving developers a clear, polished alternative to switching between their terminal, editor, and GitHub.
 
-A quick look at git changes from the terminal, for macOS Terminal and iTerm2. It shows
-uncommitted changes and commits side by side or unified, as changed lines or full files,
-in One Dark or One Light colours. Markdown files are shown as pages. It also resolves
-merge conflicts, one file at a time, and shows the pull requests of a project on GitHub.
-Files outside a repository can be read too.
+![Live iTerm2 feature reel for zm: Git diffs, revisions, history, Markdown, Mermaid, standalone files, Go navigation, themes, merge conflicts, and pull requests](assets/zm-demo.gif)
 
 Only resolving conflicts changes your files. Opening a pull request adds its commits
 to `.git`, without a branch or tag. Following a name in it, or `o`, also checks out its
@@ -105,13 +101,13 @@ On the conflict screen:
 
 Markdown files open as pages, except those with conflicts. On a page, changed parts have
 a `+`, and `-` shows where text was removed; `v` shows the exact changes. Mermaid
-diagrams are pictures in iTerm2 3.7 or later, and drawn as text in macOS Terminal,
+diagrams are pictures in iTerm2 3.7 or later, and drawn as text in other terminals,
 inside tmux, with `NO_COLOR`, and if the pictures' font lacks a letter. If zm finds
 that a text drawing is incomplete, it shows the diagram's source instead.
 
-zm keeps these in `~/Library/Application Support/zm/`: the colouring engine chosen
-with `t`, the theme chosen with `T`, unsaved decisions about conflicts, and files as they were before
-zm changed them, for 14 days. Only you can read the last two.
+zm keeps the colouring engine chosen with `t`, the theme chosen with `T`, and
+unsaved conflict decisions in its per-user configuration directory. Backups of files
+it changes while resolving conflicts are kept for 14 days. Only you can read them.
 
 ## Test
 

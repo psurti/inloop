@@ -25,6 +25,7 @@ type Style struct {
 	Bold   bool
 	Italic bool
 	Strike bool
+	Under  bool // underlined
 	Mark   Mark
 }
 

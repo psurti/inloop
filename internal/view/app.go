@@ -49,6 +49,7 @@ type place struct {
 	off   int  // bytes into the line, or into the source of a page
 	col   int  // the column that the cursor aims for
 	low   int  // the wrapped row, where only the other side has text. 0 for none
+	more  int  // on a page: how many rows below stand for the same text
 	blank bool // the empty row between two parts of a page
 }
 
@@ -443,7 +444,10 @@ func (a *App) config() config {
 		full = !a.doc.list
 	}
 	c := config{full: full, split: !a.unified && a.W >= 100, page: w, wide: a.W >= 100, cell: a.cell}
-	c.light = a.cell != page.Cell{} && a.theme == OneLight
+	if a.cell != (page.Cell{}) {
+		c.look = a.theme.Look
+	}
+	c.paper = a.theme == ReaderLight && !a.hooks.Mono
 	if c.split {
 		c.cols = (w-1)/2 - gutter
 	} else {

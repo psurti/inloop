@@ -458,7 +458,7 @@ func (a *App) mergeHelp() []help {
 		{"A", "start this file again"}, {"]  [", "next, previous conflicted file"},
 		{"}  {", "scroll the sides above the result"},
 		{"Left  Right, Ctrl+B Ctrl+F", "which text y copies"}, {"m, or drag", "start selecting lines"}, {"y  Esc w", "copy the selected lines"},
-		{"Y", "copy the path"}, {"t", "colours: tree-sitter or TextMate"}, {"T", "theme: One Dark or One Light"}, {"r", "check for changes outside zm"},
+		{"Y", "copy the path"}, {"t", "colours: tree-sitter or TextMate"}, {"T", "theme: dark, light or reader"}, {"r", "check for changes outside zm"},
 		{"q  Ctrl+G", "back to the diff view"},
 	}
 	if st := a.store(); st != nil {

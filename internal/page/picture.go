@@ -28,6 +28,16 @@ type Picture struct {
 // shows no pictures.
 type Cell struct{ W, H int }
 
+// Look is the theme that a picture's colours suit.
+type Look uint8
+
+const (
+	Dark  Look = iota
+	Light      // One Light
+	White      // Reader Light
+	Looks      // how many there are
+)
+
 // colours are those of zm's theme.
 type colours struct {
 	mermaid.Palette
@@ -46,6 +56,13 @@ var oneLight = colours{mermaid.Palette{
 	ActivationFill: "#cacaca", ActivationStroke: "#3e5fdd", NumberText: "#fafafa",
 }, image.NewUniform(color.RGBA{0xfa, 0xfa, 0xfa, 0xff})}
 
+// readerLight has the colours of Mermaid's own default theme, as the extension does.
+var readerLight = colours{mermaid.Palette{
+	Background: "#ffffff", NodeFill: "#ececff", NodeStroke: "#9370db", Text: "#333333", Edge: "#333333",
+	ClusterFill: "#ffffde", ClusterStroke: "#aaaa33", NoteFill: "#fff5ad", NoteStroke: "#aaaa33", NoteText: "#333333",
+	ActivationFill: "#f4f4f4", ActivationStroke: "#666666", NumberText: "#ffffff",
+}, image.NewUniform(color.RGBA{0xff, 0xff, 0xff, 0xff})}
+
 const (
 	lineUnits = 21      // height of a text row in the diagram's own units
 	maxPixels = 8 << 20 // 32 MB in memory
@@ -54,10 +71,13 @@ const (
 
 // drawPicture gives a picture, or whatever drawDiagram gives if a picture
 // would be wrong. It runs in a hidden copy.
-func drawPicture(src string, w int, cell Cell, light bool) *Drawing {
+func drawPicture(src string, w int, cell Cell, look Look) *Drawing {
 	in := oneDark
-	if light {
+	switch look {
+	case Light:
 		in = oneLight
+	case White:
+		in = readerLight
 	}
 	p, small := tryPicture(src, w, cell, in)
 	if at := sideways.FindStringSubmatchIndex(src); at != nil && (p == nil || small) {
@@ -167,10 +187,10 @@ func paint(svg []byte, w int, cell Cell, canvas image.Image) (*Picture, error) {
 	return p, nil
 }
 
-// These tell a hidden copy the size of a cell, and whether the theme is light.
+// These tell a hidden copy the size of a cell, and the look of the theme.
 const (
-	cellVar  = "ZM_CELL"
-	lightVar = "ZM_LIGHT"
+	cellVar = "ZM_CELL"
+	lookVar = "ZM_LOOK"
 )
 
 func (c Cell) env() string { return fmt.Sprintf("%s=%dx%d", cellVar, c.W, c.H) }

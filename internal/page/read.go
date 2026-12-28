@@ -19,7 +19,7 @@ import (
 )
 
 // Style says how a piece of text looks. The view chooses the colours.
-type Style uint8
+type Style uint16
 
 const (
 	Bold Style = 1 << iota
@@ -29,6 +29,10 @@ const (
 	Dim    // addresses, HTML and other things around the text
 	Accent // headings and references
 	Warn
+	Link // the text of a link
+	Tip  // with Accent: a box with a tip
+	Key  // with Accent: a box with something important
+	Care // with Warn: a box that asks for caution
 )
 
 type Kind uint8
@@ -68,6 +72,7 @@ type Part struct {
 	Before       []Piece // what stands before the blank row above
 	Gap          bool    // a blank row comes first
 	Lang         string
+	Bare         bool     // code without fences
 	Outer        [2]int32 // lines of the whole code block, with its fences
 	Table        int32    // the same for all rows of one table, or 0
 	Cells        []int32  // where each cell ends in Text
@@ -443,8 +448,8 @@ func (r *reader) typed(k Kind, from, to int, top int32) {
 }
 
 var alerts = map[string]Piece{
-	"[!NOTE]": {"Note", Accent}, "[!TIP]": {"Tip", Accent}, "[!IMPORTANT]": {"Important", Accent},
-	"[!WARNING]": {"Warning", Warn}, "[!CAUTION]": {"Caution", Warn},
+	"[!NOTE]": {"Note", Accent}, "[!TIP]": {"Tip", Accent | Tip}, "[!IMPORTANT]": {"Important", Accent | Key},
+	"[!WARNING]": {"Warning", Warn}, "[!CAUTION]": {"Caution", Warn | Care},
 }
 
 func (r *reader) quote(n *ast.Blockquote, top int32) {
@@ -533,7 +538,7 @@ func (r *reader) code(n ast.Node, lang string, fenced bool, top int32) {
 	for i := 0; i < l.Len(); i++ {
 		s := l.At(i)
 		k := int32(r.lineOf(s.Start))
-		r.emit(Part{Kind: Block, From: k, To: k + 1, Outer: out, Lang: lang,
+		r.emit(Part{Kind: Block, From: k, To: k + 1, Outer: out, Lang: lang, Bare: !fenced,
 			Text: strings.TrimSuffix(string(s.Value(r.body)), "\n"), Spans: []Span{{Src: int32(s.Start + r.base)}}}, top, i > 0)
 	}
 }
@@ -776,7 +781,7 @@ func (w *writer) node(n ast.Node, st Style) {
 		w.add("~~", -1, st)
 	case *ast.Link:
 		from := w.b.Len()
-		w.children(n, st)
+		w.children(n, st|Link)
 		w.address(w.b.String()[from:], n.Destination, n.Title, st)
 	case *ast.Image:
 		if w.r.web != nil && n.FirstChild() == nil {
@@ -790,7 +795,7 @@ func (w *writer) node(n ast.Node, st Style) {
 		w.children(n, st)
 		w.address(w.b.String()[from:], n.Destination, n.Title, st)
 	case *ast.AutoLink:
-		w.add(string(n.Label(src)), n.Pos(), st|Accent)
+		w.add(string(n.Label(src)), n.Pos(), st|Accent|Link)
 	case *ast.RawHTML:
 		if w.r.web != nil {
 			var ls []span

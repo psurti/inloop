@@ -467,7 +467,7 @@ func (a *App) readingHelp(move []help) []help {
 		{"/  Ctrl+S  Ctrl+R", "search; again for next, previous"},
 		{":", "go to a line, such as 120 or 120:8"},
 		{"v", "a page of a Markdown file, or its text"},
-		{"t", "colours: tree-sitter or TextMate"}, {"T", "theme: One Dark or One Light"}, {"r", "read the file again"},
+		{"t", "colours: tree-sitter or TextMate"}, {"T", "theme: dark, light or reader"}, {"r", "read the file again"},
 		{"Esc  Ctrl+G", "close what is open"}, {"?", "this help"}, {"q", "quit"},
 	}
 	own := []help{

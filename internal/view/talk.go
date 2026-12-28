@@ -346,7 +346,7 @@ func (a *App) drawTalk(f *Frame) {
 		}
 		base := st
 		if r.line.Code {
-			base.BG = bgPanel
+			base.BG = bgBlock
 			f.fill(x+2+int(r.line.X), y+i, end-x-2-int(r.line.X), base)
 		}
 		part := &r.d.Parts[r.line.Part]

@@ -304,13 +304,16 @@ func saveEngine(e colour.Engine) {
 	save("engine", map[colour.Engine]string{colour.TreeSitter: "tree-sitter", colour.TextMate: "textmate"}[e])
 }
 
+var themeNames = map[*view.Theme]string{view.OneDark: "one-dark", view.OneLight: "one-light", view.ReaderLight: "reader-light"}
+
 func loadTheme() *view.Theme {
-	if load("theme") == "one-light" {
-		return view.OneLight
+	name := load("theme")
+	for t, n := range themeNames {
+		if n == name {
+			return t
+		}
 	}
 	return view.OneDark
 }
 
-func saveTheme(t *view.Theme) {
-	save("theme", map[*view.Theme]string{view.OneDark: "one-dark", view.OneLight: "one-light"}[t])
-}
+func saveTheme(t *view.Theme) { save("theme", themeNames[t]) }

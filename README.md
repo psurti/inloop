@@ -81,7 +81,7 @@ Press `?` for all keys. The main ones:
 | `,` `.` | List the functions that call it, or that it calls |
 | `u` `i` | List its usages, or go to its implementations. In a list, Enter opens the place |
 | Ctrl+C | The same in another form: `d` `r` `i` `<` `>`, `,` back, and `/` forward |
-| `t` `T` | Switch the colouring engine, tree-sitter or TextMate. Switch the theme, One Dark or One Light |
+| `t` `T` | Switch the colouring engine, tree-sitter or TextMate. Switch the theme: One Dark, One Light, or Reader Light, which shows pages much like the browser extension Markdown Reader |
 | `r` | Refresh |
 | `R` | Resolve the conflicts of the current file |
 

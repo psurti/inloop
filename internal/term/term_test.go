@@ -2,6 +2,7 @@ package term
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
@@ -46,6 +47,13 @@ func TestStylesFollowTheTheme(t *testing.T) {
 		if got[0] == got[1] {
 			t.Error("both themes have the same style")
 		}
+	}
+}
+
+func TestUnderlined(t *testing.T) {
+	s := &screen{mode: full, theme: view.ReaderLight, styles: map[view.Style]tcell.Style{}}
+	if p := s.sgr(view.Style{Under: true}); !strings.HasPrefix(p, "\x1b[0;4;38") {
+		t.Errorf("%q", p)
 	}
 }
 

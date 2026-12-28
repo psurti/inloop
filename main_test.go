@@ -169,3 +169,22 @@ func TestSource(t *testing.T) {
 		t.Error(es)
 	}
 }
+
+// The theme is the same after zm starts again. An unknown one is One Dark.
+func TestSavedTheme(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", "")
+	if got := loadTheme(); got != view.OneDark {
+		t.Errorf("zm begins with %s", got.Name)
+	}
+	for _, th := range view.Themes {
+		saveTheme(th)
+		if got := loadTheme(); got != th {
+			t.Errorf("%s was saved, and %s came back", th.Name, got.Name)
+		}
+	}
+	save("theme", "no-such-theme")
+	if got := loadTheme(); got != view.OneDark {
+		t.Errorf("an unknown theme gives %s", got.Name)
+	}
+}

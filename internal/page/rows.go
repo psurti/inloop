@@ -44,8 +44,8 @@ type Want struct {
 	Src  string
 	W    int
 	Cell Cell // draw a picture, if this is not zero
-	// Light asks for a picture for a light background. Text has no colours.
-	Light bool
+	// Look says which theme's colours a picture has. Text has no colours.
+	Look Look
 }
 
 type Lines struct {
@@ -135,11 +135,22 @@ func width(s string) (n int) {
 
 const narrowest = 6 // columns of a table's column that had to shrink
 
+// Paper asks for the layout of the browser extension Markdown Reader: a rule as
+// wide as the page below headings of the second level, signs for deeper levels
+// in the margin, a grid around tables, and its spacing as near as whole rows and
+// columns allow.
+type Paper struct {
+	On   bool
+	Wide int // columns for a table that does not fit the page, which is in the middle of them
+}
+
 type maker struct {
-	d    *Doc
-	w    int
-	draw func(string, int) *Drawing
-	open func(sect int32) bool
+	d     *Doc
+	w     int
+	paper Paper
+	left  int32 // moves the rows of a wide table into the margin
+	draw  func(string, int) *Drawing
+	open  func(sect int32) bool
 	Lines
 }
 
@@ -151,6 +162,11 @@ func (d *Doc) Layout(w int, draw func(src string, w int) *Drawing) *Lines {
 
 // Fold is Layout with only the content of open sections.
 func (d *Doc) Fold(w int, open func(sect int32) bool, draw func(src string, w int) *Drawing) *Lines {
+	return d.FoldOn(Paper{}, w, open, draw)
+}
+
+// FoldOn is Fold for a kind of paper.
+func (d *Doc) FoldOn(paper Paper, w int, open func(sect int32) bool, draw func(src string, w int) *Drawing) *Lines {
 	w = max(w, 12)
 	n := min(runtime.GOMAXPROCS(0), len(d.Parts)/500+1)
 	ms := make([]*maker, n)
@@ -164,7 +180,7 @@ func (d *Doc) Fold(w int, open func(sect int32) bool, draw func(src string, w in
 	}
 	var wg sync.WaitGroup
 	for i := range ms {
-		ms[i] = &maker{d: d, w: w, draw: draw, open: open}
+		ms[i] = &maker{d: d, w: w, paper: paper, draw: draw, open: open}
 		wg.Go(func() { ms[i].parts(cuts[i], cuts[i+1]) })
 	}
 	wg.Wait()
@@ -223,15 +239,66 @@ func (l *Lines) order() {
 func (m *maker) lead(ps []Piece) (segs []Seg, x int32) {
 	for _, p := range ps {
 		w := int32(width(p.S))
-		if int(x+w) > m.w-10 {
+		before, after := m.room(p)
+		if int(x+before+w+after) > m.w-10 {
 			break
 		}
 		if strings.TrimSpace(p.S) != "" {
-			segs = append(segs, Seg{X: x, W: w, S: p.S, St: p.St})
+			segs = append(segs, Seg{X: x + before, W: w, S: p.S, St: p.St})
 		}
-		x += w
+		x += before + w + after
 	}
 	return
+}
+
+// room gives the columns that Paper adds beside a piece: more of them after the
+// bar of a quote, and one on each side of the sign of a list, or of the space
+// below that sign.
+func (m *maker) room(p Piece) (before, after int32) {
+	switch bar := strings.HasPrefix(p.S, "\u258c"); {
+	case !m.paper.On || p.S == "":
+		return 0, 0
+	case bar && p.St&(Accent|Warn) != 0:
+		return 0, 1
+	case bar:
+		return 0, 2
+	}
+	return 1, 1
+}
+
+// boxed is true for code and for the text of a note.
+func (p *Part) boxed() bool {
+	return p.Kind == Block || slices.ContainsFunc(p.First, noted)
+}
+
+func noted(p Piece) bool { return p.St&(Accent|Warn) != 0 && strings.HasPrefix(p.S, "\u258c") }
+
+// blanks is how many blank rows come before a part.
+func (m *maker) blanks(i int) int {
+	p := &m.d.Parts[i]
+	switch {
+	case !m.paper.On:
+		if p.Gap {
+			return 1
+		}
+		return 0
+	case i == 0:
+		return 2
+	case !p.Gap:
+		return 0
+	}
+	q := &m.d.Parts[i-1]
+	switch {
+	case slices.ContainsFunc(p.Before, noted): // inside a note
+		return 1
+	case p.Kind == Row && !q.boxed() || q.Kind == Row && p.Kind != Heading && !p.boxed(): // the grid has room of its own
+		return 0
+	case q.Kind == Heading && q.Level == 1 && p.Kind != Heading && !p.boxed(): // so has the line
+		return 0
+	case q.boxed() && (p.boxed() || p.Kind == Heading), p.Kind == Heading && p.Level == 2 && q.Kind != Heading:
+		return 2
+	}
+	return 1
 }
 
 func (m *maker) put(i int, src int32, first bool, l Line, segs ...Seg) {
@@ -241,6 +308,7 @@ func (m *maker) put(i int, src int32, first bool, l Line, segs ...Seg) {
 		ps = p.First
 	}
 	lead, x := m.lead(ps)
+	x -= m.left
 	for _, s := range segs {
 		s.X += x
 		lead = append(lead, s)
@@ -255,7 +323,7 @@ func (m *maker) parts(from, to int) {
 		if slices.ContainsFunc(p.Sects, func(s int32) bool { return !m.open(s) }) {
 			continue
 		}
-		if p.Gap {
+		for range m.blanks(i) {
 			src := m.d.Starts[p.From]
 			if p.From > 0 && i > 0 && p.From-1 >= m.d.Parts[i-1].To {
 				src = m.d.Starts[p.From-1]
@@ -314,6 +382,9 @@ func (m *maker) text(i int, s string, w int, l Line, words, first bool) {
 	x := int32(0)
 	if l.Code {
 		x, w = 1, w-2
+		if m.paper.On {
+			x, w = 2, w-2
+		}
 	}
 	for k, c := range split(s, 0, w, words) {
 		m.put(i, m.Lines.Src(m.d, p, c.from), first && k == 0, l, Seg{X: x, W: int32(w), From: c.from, To: c.to})
@@ -322,22 +393,29 @@ func (m *maker) text(i int, s string, w int, l Line, words, first bool) {
 
 func (m *maker) heading(i, w int) {
 	p := &m.d.Parts[i]
-	x := 0
+	x, sign := 0, int32(0)
 	if p.Level > 2 {
-		x = 2
+		if m.paper.On && len(p.First) == 0 {
+			sign = -2
+		} else {
+			x = 2
+		}
 	}
 	ps := split(p.Text, 0, w-x, true)
 	most := int32(1)
 	for k, c := range ps {
 		var segs []Seg
-		if x > 0 && k == 0 {
-			segs = append(segs, Seg{W: 1, S: string([]rune("\u00b3\u2074\u2075\u2076")[min(int(p.Level), 6)-3]), St: Dim})
+		if p.Level > 2 && k == 0 {
+			segs = append(segs, Seg{X: sign, W: 1, S: string([]rune("\u00b3\u2074\u2075\u2076")[min(int(p.Level), 6)-3]), St: Dim})
 		}
 		m.put(i, p.src(c.from), k == 0, Line{}, append(segs, Seg{X: int32(x), W: int32(w - x), From: c.from, To: c.to})...)
 		most = max(most, c.w)
 	}
 	if p.Level <= 2 {
 		s := map[uint8]string{1: "\u2550", 2: "\u2500"}[p.Level]
+		if m.paper.On && p.Level == 2 {
+			most = int32(w)
+		}
 		end := m.d.Size
 		if int(p.To) < len(m.d.Starts) {
 			end = m.d.Starts[p.To]
@@ -401,7 +479,17 @@ func (m *maker) table(i, k, w int) {
 			}
 		}
 	}
-	if !shrink(ws, w-3*n+1) {
+	grid, pad := int32(0), int32(1) // columns for the grid on the left, and beside the text of a cell
+	if m.paper.On {
+		grid, pad = 1, 2
+		if need := sum(ws) + 5*n + 1; need > w && w == m.w && m.paper.Wide > w {
+			wide := min(need, m.paper.Wide)
+			m.left, w = int32((wide-w)/2), wide
+			defer func() { m.left = 0 }()
+		}
+	}
+	if !shrink(ws, w-(2*int(pad)+1)*n+1-2*int(grid)) {
+		m.left, w = 0, min(w, m.w)
 		if m.raw == nil {
 			m.raw = map[int32]bool{}
 		}
@@ -412,6 +500,25 @@ func (m *maker) table(i, k, w int) {
 			} // the row already shows its extra cells
 		}
 		return
+	}
+	line := func(r int, first bool, src int32, from, mid, to string) {
+		var b strings.Builder
+		b.WriteString(from)
+		for c := range ws {
+			if c > 0 {
+				b.WriteString(mid)
+			}
+			b.WriteString(strings.Repeat("\u2500", ws[c]+2*int(pad)))
+		}
+		b.WriteString(to)
+		m.put(i+r, src, first, Line{}, Seg{W: int32(w), S: b.String(), St: Dim})
+	}
+	last := len(ps) - 1 // the last row with cells
+	for last > 0 && ps[last].Kind != Row {
+		last--
+	}
+	if grid > 0 {
+		line(0, true, m.d.Starts[ps[0].From], "\u250c", "\u252c", "\u2510")
 	}
 	for r := range ps {
 		p := &ps[r]
@@ -428,10 +535,13 @@ func (m *maker) table(i, k, w int) {
 		}
 		for y := range h {
 			var segs []Seg
-			x, src := int32(1), int32(-1)
+			x, src := pad+grid, int32(-1)
+			if grid > 0 {
+				segs = append(segs, Seg{W: 1, S: "\u2502", St: Dim})
+			}
 			for c := range cols {
 				if c > 0 {
-					segs = append(segs, Seg{X: x - 2, W: 1, S: "\u2502", St: Dim})
+					segs = append(segs, Seg{X: x - pad - 1, W: 1, S: "\u2502", St: Dim})
 				}
 				if y < len(cols[c]) && cols[c][y].to > cols[c][y].from {
 					q := cols[c][y]
@@ -450,25 +560,32 @@ func (m *maker) table(i, k, w int) {
 						src = p.src(q.from)
 					}
 				}
-				x += int32(ws[c]) + 3
+				x += int32(ws[c]) + 2*pad + 1
+			}
+			if grid > 0 {
+				segs = append(segs, Seg{X: x - pad - 1, W: 1, S: "\u2502", St: Dim})
 			}
 			if src < 0 {
 				src = m.d.Starts[p.From]
 			}
-			m.put(i+r, src, y == 0 && r == 0, Line{}, segs...)
+			m.put(i+r, src, y == 0 && r == 0 && grid == 0, Line{}, segs...)
 		}
-		if r == 0 {
-			var b strings.Builder
-			for c := range ws {
-				if c > 0 {
-					b.WriteString("\u253c")
-				}
-				b.WriteString(strings.Repeat("\u2500", ws[c]+2))
-			}
-			src := m.d.Starts[p.To-1]
-			m.put(i, src, false, Line{}, Seg{W: int32(w), S: b.String(), St: Dim})
+		switch src := m.d.Starts[p.To-1]; {
+		case grid > 0 && r == last:
+			line(r, false, max(src, m.All[len(m.All)-1].Src), "\u2514", "\u2534", "\u2518")
+		case grid > 0:
+			line(r, false, max(src, m.All[len(m.All)-1].Src), "\u251c", "\u253c", "\u2524")
+		case r == 0:
+			line(0, false, src, "", "\u253c", "")
 		}
 	}
+}
+
+func sum(ws []int) (n int) {
+	for _, w := range ws {
+		n += w
+	}
+	return
 }
 
 // shrink takes columns from the widest until everything fits.

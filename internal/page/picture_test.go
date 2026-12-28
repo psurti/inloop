@@ -69,7 +69,7 @@ func TestPictures(t *testing.T) {
 		{"unknown", "wibble\n", 100, normal, false},
 	} {
 		began := time.Now()
-		g := drawPicture(c.src, c.w, c.cell, false)
+		g := drawPicture(c.src, c.w, c.cell, Dark)
 		t.Logf("%s: %v", c.name, time.Since(began))
 		if (g.Pic != nil) != c.picture {
 			t.Errorf("%s: picture is %v, %q", c.name, g.Pic != nil, g.Reason)
@@ -124,15 +124,20 @@ func TestLightPictures(t *testing.T) {
 	h := NewHelper(context.Background())
 	w := Want{Src: "flowchart LR\n  A[One] --> B[Two]\n", W: 100, Cell: normal}
 	dark := h.Draw(w)
-	w.Light = true
+	w.Look = Light
 	light := h.Draw(w)
+	w.Look = White
+	white := h.Draw(w)
 	if dark.Pic == nil || light.Pic == nil || dark.Pic.Cols != light.Pic.Cols || dark.Pic.Rows != light.Pic.Rows {
 		t.Fatalf("%+v %+v", dark, light)
+	}
+	if white.Pic == nil || white.Pic.Cols != dark.Pic.Cols || white.Pic.Rows != dark.Pic.Rows {
+		t.Fatalf("%+v %+v", dark, white)
 	}
 	for _, x := range []struct {
 		p    *Picture
 		want uint32
-	}{{dark.Pic, 0x282c33}, {light.Pic, 0xfafafa}} {
+	}{{dark.Pic, 0x282c33}, {light.Pic, 0xfafafa}, {white.Pic, 0xffffff}} {
 		img, err := png.Decode(bytes.NewReader(x.p.PNG))
 		if err != nil {
 			t.Fatal(err)

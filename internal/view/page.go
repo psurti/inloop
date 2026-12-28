@@ -48,16 +48,21 @@ type pageRows struct {
 	rowOf [2][]int32  // the vrow of each line
 	signs [2][]byte   // '+', '-' or ' ' for each line
 	mark  [2][]bool   // for each part
-	redo  []page.Want // pictures that are shown in the other theme's colours
+	redo  []page.Want // pictures that are shown in another theme's colours
+	bands [2]band     // for shading tables
+	left  int         // columns before a page in the middle
+	wide  int         // columns of that page, or 0
 }
 
 // drawings remembers finished diagrams, like wraps.
 var drawings sync.Map // page.Want -> *page.Drawing
 
 // drawing gives a finished diagram. Until it is drawn in the theme's colours, or
-// if that failed, the other theme's picture serves, which has the same size. redo
-// tells whether to draw it. A diagram that became text looks the same in both.
-func drawing(w page.Want) (g *page.Drawing, redo bool) {
+// if that failed, another theme's picture serves, which has the same size. redo
+// tells whether to draw it. A diagram that became text looks the same in all.
+// Reader Light has narrower pages than the full width of the others, so a picture
+// for the other width serves too, if it fits.
+func drawing(w page.Want, others ...int) (g *page.Drawing, redo bool) {
 	load := func() *page.Drawing {
 		v, _ := drawings.Load(w)
 		g, _ := v.(*page.Drawing)
@@ -67,9 +72,16 @@ func drawing(w page.Want) (g *page.Drawing, redo bool) {
 	if w.Cell == (page.Cell{}) || g != nil && g.Pic != nil {
 		return g, false
 	}
-	w.Light = !w.Light
-	if other := load(); other != nil && (g == nil || other.Pic != nil) {
-		return other, g == nil && other.Pic != nil
+	own, most := g != nil, w.W
+	for _, n := range append([]int{most}, others...) {
+		for look := range page.Looks {
+			w.W, w.Look = n, look
+			if other := load(); other != nil && other.Pic != nil && other.Pic.Cols <= most {
+				return other, !own
+			} else if g == nil && n == most {
+				g = other
+			}
+		}
 	}
 	return g, false
 }
@@ -90,6 +102,10 @@ func (a *App) SetCell(c page.Cell) {
 }
 
 const gutterPage = 3
+
+// column is how wide a page is in Reader Light, about as many letters as the
+// browser extension has on a line. A table can be a quarter wider, as there.
+const column = 100
 
 func isMarkdown(p string) bool {
 	e := strings.ToLower(path.Ext(p))
@@ -370,7 +386,7 @@ func (a *App) schedulePages(order func(func(int) bool)) {
 
 // draw starts to draw a diagram, unless enough others are being drawn.
 func (a *App) draw(w page.Want) {
-	w.Cell, w.Light = a.cfg.cell, a.cfg.light
+	w.Cell, w.Look = a.cfg.cell, a.cfg.look
 	if _, ok := drawings.Load(w); ok || a.drawing[w] || len(a.drawing) >= 3 {
 		return
 	}
@@ -594,13 +610,20 @@ func (f *file) layoutPage(c config, L *fileLayout, add func(vrow)) {
 	if two {
 		w = (c.page-1)/2 - gutterPage - 1
 	}
+	full := w
+	paper := page.Paper{On: c.paper, Wide: full}
+	if c.paper && !two && w > column {
+		p.left, p.wide, w = (w-column)/2, column, column
+		paper.Wide = min(full, column*5/4)
+	}
+	inner := w
 	var mu sync.Mutex // a long page is laid out by several goroutines
 	for _, s := range f.sides(two) {
 		v := f.md.parsed.docs[s]
 		p.docs[s] = v
 		open := func(s int32) bool { return f.unfolded || f.sects[s] }
-		p.lines[s] = v.Fold(w, open, func(src string, w int) *page.Drawing {
-			g, redo := drawing(page.Want{Src: src, W: w, Cell: c.cell, Light: c.light})
+		p.lines[s] = v.FoldOn(paper, inner, open, func(src string, w int) *page.Drawing {
+			g, redo := drawing(page.Want{Src: src, W: w, Cell: c.cell, Look: c.look}, full-inner+w, min(full, column)-inner+w)
 			if redo {
 				mu.Lock()
 				p.redo = append(p.redo, page.Want{Src: src, W: w})
@@ -752,7 +775,9 @@ func (p *pageRows) setSigns(t *doc.Text, side int) {
 	for i := range ls {
 		k := int(ls[i].Part)
 		is := mark[k]
-		if ls[i].Blank { // marked if everything around it is new
+		if ls[i].Blank && k == 0 { // above all text
+			is = false
+		} else if ls[i].Blank { // marked if everything around it is new
 			from, to := max(0, v.Parts[k-1].To-1), v.Parts[k].From+1
 			is = is && mark[k-1] && from < to && changed[to]-changed[from] == to-from
 		}
@@ -760,6 +785,115 @@ func (p *pageRows) setSigns(t *doc.Text, side int) {
 			p.signs[side][i] = sign
 		}
 	}
+}
+
+// band is the table that was drawn last on a side: its first part, and its width.
+type band struct{ table, first, wide int32 }
+
+// shaded gives the width of the shade behind a row of a page: the width of the
+// table, for its heading and every second row below that, and otherwise 0. Only
+// tables on the screen are looked at, because a page can be long.
+func (p *pageRows) shaded(side int, l *page.Line) int32 {
+	parts := p.docs[side].Parts
+	q := &parts[l.Part]
+	if q.Kind != page.Row || l.Blank || l.Code {
+		return 0
+	}
+	b := &p.bands[side]
+	if b.table != q.Table {
+		*b = band{table: q.Table, first: l.Part}
+		for b.first > 0 && parts[b.first-1].Table == q.Table {
+			b.first--
+		}
+		ls := p.lines[side].All
+		for i := sort.Search(len(ls), func(i int) bool { return ls[i].Part >= b.first }); i < len(ls) && ls[i].Part == b.first; i++ {
+			for _, g := range ls[i].Segs {
+				if edge(g.S) && strings.Contains(g.S, "\u2500") {
+					b.wide = int32(utf8.RuneCountInString(g.S))
+				}
+			}
+		}
+	}
+	if (l.Part-b.first)%2 != 0 {
+		return 0
+	}
+	return b.wide
+}
+
+// lined is true for a row that is only a line of a grid.
+func lined(l *page.Line) bool {
+	return len(l.Segs) > 0 && strings.Contains(l.Segs[len(l.Segs)-1].S, "\u2500")
+}
+
+// edge is true for text that only draws lines.
+func edge(s string) bool {
+	return s != "" && strings.Trim(s, "\u2550\u2500\u2502\u253c\u258c\u250c\u252c\u2510\u251c\u2524\u2514\u2534\u2518 ") == ""
+}
+
+// box gives the background of the box that a row of a page belongs to, and where
+// it begins: a note's, or that of a code block.
+func box(l *page.Line) (bg Role, x int32, ok bool) {
+	for _, g := range l.Segs {
+		if g.St&(page.Accent|page.Warn) != 0 && strings.HasPrefix(g.S, "\u258c") {
+			switch {
+			case g.St&page.Tip != 0:
+				return bgTip, g.X, true
+			case g.St&page.Key != 0:
+				return bgKey, g.X, true
+			case g.St&page.Care != 0:
+				return bgCare, g.X, true
+			case g.St&page.Warn != 0:
+				return bgWarn, g.X, true
+			}
+			return bgNote, g.X, true
+		}
+	}
+	return bgBlock, l.X, l.Code
+}
+
+// pad gives a box half a row more above or below its text, in the blank row
+// beside it. Two boxes with one blank row between them stay apart.
+func (p *pageRows) pad(side, l int) (sign string, bg Role, x int32) {
+	ls := p.lines[side].All
+	if !ls[l].Blank {
+		return
+	}
+	if _, _, in := box(&ls[l]); in {
+		return
+	}
+	var above, below bool
+	var bg2 Role
+	var x2 int32
+	if l > 0 {
+		bg, x, above = box(&ls[l-1])
+	}
+	if l+1 < len(ls) {
+		bg2, x2, below = box(&ls[l+1])
+	}
+	switch {
+	case above && !below:
+		return "\u2580", bg, x
+	case below && !above:
+		return "\u2584", bg2, x2
+	}
+	return
+}
+
+// label gives the language of a code block on the first of its rows.
+func (p *pageRows) label(side, l int) string {
+	ln := &p.lines[side].All[l]
+	parts := p.docs[side].Parts
+	q := &parts[ln.Part]
+	if q.Kind != page.Block || q.Lang == "bash" || l > 0 && p.lines[side].All[l-1].Part == ln.Part && !p.lines[side].All[l-1].Blank ||
+		ln.Part > 0 && parts[ln.Part-1].Kind == page.Block && parts[ln.Part-1].Outer == q.Outer {
+		return ""
+	}
+	return q.Lang
+}
+
+// task is true for an item of a task list, whose box needs no other sign.
+func task(q *page.Part) bool {
+	return strings.HasPrefix(q.Text, "[ ] ") || strings.HasPrefix(q.Text, "[x] ")
 }
 
 // find gives the row of a place on a page.
@@ -801,6 +935,11 @@ func (p *pageRows) find(q place) int {
 	for k > 0 && ls[k-1].Src == ls[k].Src && ls[k].Blank != q.blank {
 		k--
 	}
+	if u, off := p.key(side, k); u == q.unit && off == q.off {
+		for n := q.more; n > 0 && k > 0 && ls[k-1].Src == ls[k].Src && ls[k-1].Blank == ls[k].Blank; n-- {
+			k--
+		}
+	}
 	return int(p.rowOf[side][k])
 }
 
@@ -816,7 +955,11 @@ func (p *pageRows) placeOf(r *vrow, q *place) {
 		l = r.a
 	}
 	q.unit, q.off = p.key(q.side, int(l))
-	q.blank = p.lines[q.side].All[l].Blank
+	ls := p.lines[q.side].All
+	q.blank = ls[l].Blank
+	for k := int(l) + 1; k < len(ls) && ls[k].Src == ls[l].Src && ls[k].Blank == q.blank; k++ {
+		q.more++
+	}
 }
 
 // hits counts the matches on a page. The old side of an unchanged part is the
@@ -926,7 +1069,11 @@ func (f *file) copySource(p *pageRows, rows []vrow, side int) (string, int) {
 	if first < 0 {
 		return "", 0
 	}
-	if top == 0 && int(end) == len(p.lines[side].All)-1 {
+	above := int32(0) // blank rows before all text
+	for p.lines[side].All[above].Blank {
+		above++
+	}
+	if top <= above && int(end) == len(p.lines[side].All)-1 {
 		return f.lines(side, v, 0, int32(len(v.units)))
 	}
 	from, to := v.Parts[first].From, v.Parts[last].To
@@ -1000,25 +1147,51 @@ func (a *App) drawPageSide(f *Frame, x, y, w int, d *file, p *pageRows, side int
 		if s == '-' {
 			st.FG, st.BG = fgDel, bgDelHi
 		}
-		f.put(x, y, string(rune(s)), 1, false, st)
+		f.put(x+p.left, y, string(rune(s)), 1, false, st)
 	}
-	x0, end := x+gutterPage, x+w
-	if ln.Code && !c.cur && !c.pick {
+	x0, end := x+p.left+gutterPage, x+w
+	if p.wide > 0 && (part.Kind != page.Row || ln.Blank) { // a table can be wider
+		end = min(end, x0+p.wide+1)
+	}
+	plain := !c.cur && !c.pick
+	if a.cfg.paper && plain {
+		if sign, bg, from := p.pad(side, int(l)); sign != "" {
+			st := base
+			st.FG = bg
+			for k := x0 + int(from); k < end-1; k++ {
+				f.put(k, y, sign, 1, false, st)
+			}
+		}
+		if bg, from, ok := box(ln); ok && bg != bgBlock {
+			base.BG = bg
+			f.fill(x0+int(from), y, end-x0-int(from)-1, base)
+		}
+	}
+	if ln.Code && plain {
 		st := base
-		st.BG = bgPanel
+		st.BG = bgBlock
 		f.fill(x0+int(ln.X), y, end-x0-int(ln.X)-1, st)
-		base.BG = bgPanel
+		base.BG = bgBlock
+	}
+	if n := p.shaded(side, ln); n > 0 && plain && !(a.cfg.paper && lined(ln)) {
+		out := base
+		base.BG = bgStripe
+		from, to := x0+int(ln.X), min(x0+int(ln.X)+int(n), end)
+		f.fill(from, y, to-from, base)
+		if a.cfg.paper { // the shade stays inside the grid
+			defer func() { f.C[y*f.W+from].St.BG, f.C[y*f.W+to-1].St.BG = out.BG, out.BG }()
+		}
 	}
 	if ln.Blank && len(ln.Segs) == 0 {
 		return
 	}
 	if ln.Pic != nil {
-		plain := Style{FG: fgText, BG: bgMain}
+		st := Style{FG: fgText, BG: bgMain}
 		for k := range min(ln.Pic.Cols, end-x0-int(ln.X)) {
-			f.C[y*f.W+x0+int(ln.X)+k] = Cell{S: " ", St: plain, Pic: ln.Pic, PX: int16(k), PY: int16(ln.PicY)}
+			f.C[y*f.W+x0+int(ln.X)+k] = Cell{S: " ", St: st, Pic: ln.Pic, PX: int16(k), PY: int16(ln.PicY)}
 		}
 		if c.cur { // a picture cannot be highlighted
-			f.put(x+1, y, "\u25b8", 1, false, dress(base, page.Accent))
+			f.put(x0-2, y, "\u25b8", 1, false, dress(base, page.Accent))
 		}
 	}
 	text := p.lines[side].Shown(part)
@@ -1032,7 +1205,7 @@ func (a *App) drawPageSide(f *Frame, x, y, w int, d *file, p *pageRows, side int
 				if c.cur {
 					st.BG = bgMatchCur
 				}
-				f.fill(x+1, y, gutterPage-1, st)
+				f.fill(x0-2, y, gutterPage-1, st)
 			}
 		}
 	}
@@ -1043,6 +1216,18 @@ func (a *App) drawPageSide(f *Frame, x, y, w int, d *file, p *pageRows, side int
 		}
 	}
 	a.drawSegs(f, x0, y, end, ln, part, text, base, cs, m, c.cur)
+	if s := p.label(side, int(l)); s != "" && a.cfg.paper {
+		n, st := 0, base
+		st.FG = fgMuted
+		doc.Walk(s, 0, 0, func(_ int, _ string, w int, _ bool) bool { n += w; return true })
+		from := end - 3 - n
+		for k := from - 1; k < end; k++ {
+			if k <= x0+int(ln.X) || f.C[y*f.W+k].S != " " { // there is code
+				return
+			}
+		}
+		f.text(from, y, end, s, st)
+	}
 }
 
 // drawSegs draws the text of one row of a page.
@@ -1051,11 +1236,29 @@ func (a *App) drawSegs(f *Frame, x0, y, end int, ln *page.Line, part *page.Part,
 		at := x0 + int(g.X)
 		stop := min(end, at+int(g.W))
 		if g.S != "" {
-			doc.Walk(g.S, 0, 0, func(_ int, s string, n int, odd bool) bool {
+			st, s := dress(base, g.St), g.S
+			bar := strings.HasPrefix(s, "\u258c")
+			if a.cfg.paper {
+				switch {
+				case bar && g.St&page.Dim != 0:
+					s = strings.Replace(s, "\u258c", "\u258e", 1) // thinner
+				case bar && base.BG >= bgNote && base.BG <= bgWarn, g.St&page.Accent != 0 && task(part) && strings.Trim(s, "\u2022\u25e6\u25aa ") == "":
+					continue
+				}
+			}
+			switch {
+			case g.St&page.Accent != 0 && strings.Trim(g.S, "\u2550\u2500") == "":
+				st.FG = fgUnder
+			case g.St&page.Dim != 0 && edge(g.S):
+				st.FG = fgRule
+			case g.St == page.Accent && !bar:
+				st.FG = fgBullet
+			}
+			doc.Walk(s, 0, 0, func(_ int, s string, n int, odd bool) bool {
 				if at+n > stop {
 					return false
 				}
-				at = f.put(at, y, s, n, odd, dress(base, g.St))
+				at = f.put(at, y, s, n, odd, st)
 				return true
 			})
 			continue
@@ -1100,8 +1303,21 @@ func (a *App) drawText(f *Frame, x, y, stop int, text string, part *page.Part, g
 			if n >= 0 {
 				st.FG = classFG[cs[n]&15]
 			}
+			if part.Bare && st.FG == fgPlain {
+				st.FG = fgBare
+			}
+			st.Italic = a.cfg.paper && st.FG == fgComment
 		} else if k >= 0 {
 			st = dress(base, part.Spans[k].St)
+			if part.Kind == page.Heading && st.FG == fgAccent {
+				st.FG = fgHead
+			}
+			if a.cfg.paper {
+				st.Under = part.Spans[k].St&page.Link != 0
+				if off < 3 && task(part) {
+					st.FG = fgMuted
+				}
+			}
 		}
 		for len(ms) > 0 && off >= ms[0][1] {
 			ms = ms[1:]
@@ -1122,17 +1338,25 @@ func dress(st Style, p page.Style) Style {
 	st.Bold = st.Bold || p&page.Bold != 0
 	st.Italic, st.Strike = p&page.Italic != 0, p&page.Strike != 0
 	switch {
+	case p&page.Care != 0:
+		st.FG = fgCare
 	case p&page.Warn != 0:
 		st.FG = fgWarn
+	case p&page.Tip != 0:
+		st.FG = fgTip
+	case p&page.Key != 0:
+		st.FG = fgKey
 	case p&page.Accent != 0:
 		st.FG = fgAccent
 	case p&page.Dim != 0:
 		st.FG = fgMuted
 	case p&page.Code != 0:
-		st.FG = fgAdd
+		st.FG = fgCode
+	case p&page.Link != 0:
+		st.FG = fgLink
 	}
 	if p&page.Code != 0 && st.BG != bgPick {
-		st.BG = bgSel
+		st.BG = bgCode
 	}
 	return st
 }

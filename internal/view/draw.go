@@ -852,7 +852,7 @@ func (a *App) helpLines() []help {
 		{"f", "changed lines or full files"}, {"s", "side by side or unified; on a page, one or two"},
 		{"v", "a page of a Markdown file or description, or its text"},
 		{"R", "resolve the conflicts of a file"},
-		{"t", "colours: tree-sitter or TextMate"}, {"T", "theme: One Dark or One Light"}, {"r", "refresh"},
+		{"t", "colours: tree-sitter or TextMate"}, {"T", "theme: dark, light or reader"}, {"r", "refresh"},
 		{"Esc  Ctrl+G", "close what is open"}, {"?", "this help"}, {"q", "quit"},
 	}
 	if a.repo.Hidden() {

@@ -3,6 +3,7 @@ package files
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"syscall"
@@ -145,7 +146,11 @@ func TestFindAtLine(t *testing.T) {
 
 // macOS's own protection cannot be set up in a test, so this makes its error.
 func TestBlockedByMacOS(t *testing.T) {
-	if err := reason(&os.PathError{Op: "open", Path: "x", Err: syscall.EPERM}); err != errBlocked {
+	want := error(syscall.EPERM)
+	if runtime.GOOS == "darwin" {
+		want = errBlocked
+	}
+	if err := reason(&os.PathError{Op: "open", Path: "x", Err: syscall.EPERM}); err != want {
 		t.Error(err)
 	}
 	if err := reason(&os.PathError{Op: "open", Path: "x", Err: syscall.EACCES}); err != syscall.EACCES {

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"os/signal"
 	"strings"
 	"syscall"
@@ -176,14 +175,6 @@ func name(e *tcell.EventKey) string {
 		k = "alt+" + k
 	}
 	return k
-}
-
-// Copy puts text on the macOS clipboard.
-func Copy(s string) error {
-	c := exec.Command("pbcopy")
-	c.Env = append(os.Environ(), "LC_CTYPE=UTF-8") // otherwise not all text survives
-	c.Stdin = strings.NewReader(s)
-	return c.Run()
 }
 
 // Run shows the view until the user quits. It returns the signal that stopped

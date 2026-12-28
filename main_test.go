@@ -60,6 +60,8 @@ func TestMistakes(t *testing.T) {
 	}
 	t.Setenv("PATH", bin)
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("XDG_CACHE_HOME", "")
 	args, out := os.Args, os.Stderr
 	defer func() { os.Args, os.Stderr = args, out }()
 	for _, in := range []string{"-r", "-r nosuch", "-r a", "-r HEAD HEAD HEAD", "-r HEAD:a", "-r HEAD -- ../x", "HEAD", "-x", "review x", "review -r HEAD", "review", "review https://github.com/a/b", "review https://github.com/a/b c", "review https://github.com/a", "review git@github.com:a/b", "a b", "-- a b", "--", "none.md", "-- -x", "/dev/null", "-", "a:0", "a:1:0", ".:3", "none:3", "none:3:4"} {
@@ -99,6 +101,8 @@ func TestPath(t *testing.T) {
 
 func TestThemeIsRemembered(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("XDG_CACHE_HOME", "")
 	if loadTheme() != view.OneDark {
 		t.Error("the first theme is not One Dark")
 	}
@@ -121,6 +125,7 @@ func TestThemeIsRemembered(t *testing.T) {
 func TestSource(t *testing.T) {
 	h := testrepo.NewHub(t)
 	t.Setenv("HOME", t.TempDir()) // which holds the cache
+	t.Setenv("XDG_CACHE_HOME", "")
 	at := github.Address{Host: "github.com", Owner: "acme", Name: "app"}
 	with := func(remotes ...string) string {
 		g := testrepo.New(t)
@@ -159,7 +164,7 @@ func TestSource(t *testing.T) {
 		}
 		os.Unsetenv("GIT_PREFIX")
 		if r.Hidden() {
-			if !strings.Contains(r.Top, "/Library/Caches/zm/projects/") {
+			if !strings.Contains(r.Top, cache("projects")+"/") {
 				t.Error(name, r.Top)
 			}
 			r.RemoveCopy()

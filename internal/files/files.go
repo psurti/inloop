@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"syscall"
@@ -105,7 +106,7 @@ var errOther = errors.New("this is neither a file nor a folder")
 
 // reason is an error without the path and the name of the system call.
 func reason(err error) error {
-	if errors.Is(err, syscall.EPERM) { // ordinary permissions give EACCES
+	if runtime.GOOS == "darwin" && errors.Is(err, syscall.EPERM) { // ordinary permissions give EACCES
 		return errBlocked
 	}
 	if p := (*fs.PathError)(nil); errors.As(err, &p) {

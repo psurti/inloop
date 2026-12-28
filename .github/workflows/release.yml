@@ -1,8 +1,9 @@
-# Checks zm, builds it for both kinds of Mac and publishes a GitHub release.
+# Checks zm on macOS and Linux, builds it for both, and publishes a GitHub release.
 #
 # Start it in one of two ways:
 #   - push a tag such as v1.2.3
-#   - run it by hand with a version. It then makes the tag, after the checks pass
+#   - run it by hand with a version. It then makes the tag, after the checks pass.
+#     Without "publish" it only checks and builds
 name: Release
 
 on:
@@ -14,9 +15,13 @@ on:
         description: Version to tag and release, such as v1.2.3
         required: true
         type: string
+      publish:
+        description: Make the tag and the release. Otherwise only check and build
+        type: boolean
+        default: true
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release
@@ -31,9 +36,9 @@ env:
   TAG: ${{ inputs.version || github.ref_name }}
 
 jobs:
-  release:
-    runs-on: macos-26
-    timeout-minutes: 90
+  version:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -52,28 +57,64 @@ jobs:
               echo "::error::The tag $TAG exists already"
               exit 1
             fi
-            # Only here for now, so that Go can read it. Publishing makes it on GitHub.
-            git tag "$TAG"
           fi
+
+  check:
+    needs: version
+    strategy:
+      matrix:
+        # Not on an Intel Mac, which would cost the most and find the least.
+        os: [macos-26, ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # Go and the check of the version need the tags
+          persist-credentials: false
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: false
 
-      - name: Check the code
-        run: make check
+      - run: make check
+
+  release:
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # Go and the check of the version need the tags
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
 
       - name: Build
         run: |
-          make dist
-          built=$(dist/arm64/zm --version)
-          if [[ $built != "zm $TAG" ]]; then
-            echo "::error::The program says '$built' instead of 'zm $TAG'"
-            exit 1
+          if [[ $GITHUB_EVENT_NAME == workflow_dispatch ]]; then
+            # Only here for now, so that Go can read it. Publishing makes it on GitHub.
+            git tag "$TAG"
           fi
+          make dist
+          for f in dist/*/zm; do
+            built=$(go version -m "$f" | awk '$1 == "mod" { print $3 }')
+            if [[ $built != "$TAG" ]]; then
+              echo "::error::$f has the version '$built' instead of '$TAG'"
+              exit 1
+            fi
+          done
+          dist/linux-x86_64/zm --version
 
       - name: Publish
+        if: github.event_name == 'push' || inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

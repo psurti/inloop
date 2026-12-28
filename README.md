@@ -129,7 +129,7 @@ it changes while resolving conflicts are kept for 14 days. Only you can read the
 
 ## Release
 
-A release has zm for Apple and Intel Macs. To make one, push a tag:
+A release has zm for macOS and Linux, each for Arm and Intel processors. To make one, push a tag:
 
     git tag v1.2.3 && git push origin v1.2.3
 
@@ -138,12 +138,17 @@ pass:
 
     gh workflow run release.yml -f version=v1.2.3
 
-A version such as `v1.2.3-rc.1` becomes a pre-release. To install the newest release:
+Add `-f publish=false` to only check and build, without a tag or a release. A version such as
+`v1.2.3-rc.1` becomes a pre-release. To install the newest release:
 
-    gh release download -R psurti/zm -p "zm-macos-$(uname -m).tar.gz" -O - | tar -xz
+    gh release download -R psurti/zm -p "zm-macos-$(uname -m).tar.gz" -O - | tar -xz    # on a Mac
+    gh release download -R psurti/zm -p "zm-linux-$(uname -m).tar.gz" -O - | tar -xz    # on Linux
     ./zm --version
 
 macOS blocks a copy downloaded with a browser, because Apple has not notarized it.
+
+On Linux, zm copies with `wl-copy`, `xclip` or `xsel`. Without one of these, or over ssh, it asks
+the terminal to copy, which some terminals ignore, and tmux too unless `set-clipboard` is `on`.
 
 ## Documents
 

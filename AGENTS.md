@@ -1,7 +1,7 @@
 # Instructions for agents
 
 zm is a terminal viewer for git diffs, merge conflicts, GitHub pull requests and single
-files, written in Go for macOS. `README.md` describes what it does and its keys.
+files, written in Go for macOS and Linux. `README.md` describes what it does and its keys.
 
 ## Worktrees are mandatory for features and fixes
 

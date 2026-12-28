@@ -11,6 +11,9 @@ GOVULNCHECK_VERSION ?= latest
 # local paths, which makes the program smaller. Crash traces still work.
 PROD_FLAGS := -trimpath -ldflags "-s -w"
 
+# The systems of a release, each with the processor as `uname -m` names it there.
+DIST := macos-arm64 macos-x86_64 linux-aarch64 linux-x86_64
+
 .DEFAULT_GOAL := build
 .PHONY: help build prod dist run install fmt fmt-check tidy tidy-check vet test race screens vuln check
 
@@ -23,12 +26,13 @@ build: ## Compile ./zm (the default)
 prod: ## Compile a smaller ./zm for everyday use, without debugging data
 	$(GO) build $(PROD_FLAGS) -o zm .
 
-dist: ## Compile zm for Apple and Intel Macs into dist/, as in a release
-	CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 $(GO) build $(PROD_FLAGS) -o dist/arm64/zm .
-	CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 $(GO) build $(PROD_FLAGS) -o dist/x86_64/zm .
-	tar -czf dist/zm-macos-arm64.tar.gz -C dist/arm64 zm
-	tar -czf dist/zm-macos-x86_64.tar.gz -C dist/x86_64 zm
-	cd dist && shasum -a 256 zm-macos-arm64.tar.gz zm-macos-x86_64.tar.gz > checksums.txt
+dist: ## Compile zm for macOS and Linux into dist/, as in a release
+	CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 $(GO) build $(PROD_FLAGS) -o dist/macos-arm64/zm .
+	CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 $(GO) build $(PROD_FLAGS) -o dist/macos-x86_64/zm .
+	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 $(GO) build $(PROD_FLAGS) -o dist/linux-aarch64/zm .
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 $(GO) build $(PROD_FLAGS) -o dist/linux-x86_64/zm .
+	cd dist && for n in $(DIST); do COPYFILE_DISABLE=1 tar -czf zm-$$n.tar.gz -C $$n zm || exit 1; done
+	cd dist && shasum -a 256 $(DIST:%=zm-%.tar.gz) > checksums.txt
 
 run: build ## Compile and open zm on REPO (default: this one)
 	cd "$(REPO)" && "$(CURDIR)/zm"

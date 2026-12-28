@@ -248,7 +248,7 @@ func save(choice, s string) {
 	os.WriteFile(filepath.Join(d, choice), []byte(s+"\n"), 0o644)
 }
 
-// support is zm's own folder in ~/Library/Application Support.
+// support is zm's own folder in ~/Library/Application Support, or in ~/.config on Linux.
 func support() string {
 	d, err := os.UserConfigDir()
 	if err != nil {

@@ -226,6 +226,7 @@ var described = []struct{ src, want string }{
 }
 
 func TestDescribe(t *testing.T) {
+	t.Setenv("NO_COLOR", "") // deterministic description styling
 	for _, x := range described {
 		if got := outline(Describe([]byte(x.src))); got != x.want {
 			t.Errorf("%q gives\n%s\nnot\n%s", x.src, got, x.want)
@@ -366,6 +367,7 @@ func sound(t *testing.T, src string) {
 }
 
 func TestDescribeKeepsWords(t *testing.T) {
+	t.Setenv("NO_COLOR", "") // compare visible words, without terminal code markers
 	tags := strings.Fields("b strong i em del s code kbd a span sub h1 h2 h3 p div ul ol li blockquote table tr td th details summary foo center")
 	marks := []string{"\n", "\n\n", "\n\n", "\n- ", "\n  ", "\n> ", "\n# ", "\n1. ", " **", "** ", "`", " | ", "\n\n| a | b |\n|--|--|\n| ", "<br>", "<hr>", "<!-- c -->", "&amp;", "&lt;b&gt;", "\\*",
 		"<img alt=pic>", "![pic](x)", "[link](y)", "\n```\n", "\n\n    ", "\\", " ", " "}

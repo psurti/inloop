@@ -97,3 +97,28 @@ func TestPairOfFiles(t *testing.T) {
 	d.has("6.2 MB")
 	d.press("n", "enter").has("0123456789abcde")
 }
+
+func TestPairSaysWhy(t *testing.T) {
+	top := t.TempDir()
+	l, r := filepath.Join(top, "l"), filepath.Join(top, "r")
+	put(t, l+"/gone.txt", "")
+	put(t, r+"/new.txt", "")
+	for path, to := range map[string]string{l + "/z1": "nowhere", r + "/z2": "nowhere", r + "/z3": os.DevNull} {
+		if err := os.Symlink(to, path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d := startPair(t, 180, l, r, "")
+	d.has("gone.txt", "new.txt", "The file is empty", "Renamed from z1. The content is unchanged.")
+	d.hasNot("Could not load")
+	for _, f := range d.doc.files[:2] {
+		if strings.Join(f.facts, "|") != "The file is empty" {
+			t.Errorf("%s: %q", f.Path, f.facts)
+		}
+	}
+	d.press("home", "]", "]", "o").has("Cannot open z2: the link leads to no file")
+	d.press("]", "o").has("Cannot open z3: the link leads to no file")
+	if d.Edit != nil {
+		t.Errorf("the editor gets %+v", d.Edit)
+	}
+}

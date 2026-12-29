@@ -3,6 +3,7 @@ package git
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -89,14 +90,15 @@ type entry struct {
 	mode   string
 	size   int64
 	target string // of such a link
+	lost   bool   // it cannot be read, and may be a folder. Loading it says why
 }
 
 // look finds out what is at a path. A link counts as the file that it leads to:
-// git difftool puts links to the working files into its folder. It gives nil for
-// what is neither a file nor a link.
+// git difftool puts links to the working files into its folder. Any other link
+// counts as itself. It gives nil for what is neither a file nor a link.
 func look(path string) (*entry, error) {
 	i, err := os.Stat(path)
-	if err != nil || i.IsDir() {
+	if err != nil || !i.Mode().IsRegular() {
 		l, lerr := os.Lstat(path)
 		if lerr != nil {
 			return nil, lerr
@@ -106,9 +108,6 @@ func look(path string) (*entry, error) {
 		}
 		t, err := os.Readlink(path)
 		return &entry{path: path, mode: "120000", size: int64(len(t)), target: t}, err
-	}
-	if !i.Mode().IsRegular() {
-		return nil, nil
 	}
 	if path, err = filepath.EvalSymlinks(path); err != nil { // git would compare the link itself
 		return nil, err
@@ -145,25 +144,33 @@ func (r *Repo) NewFile(f *doc.File) string {
 }
 
 // walk lists the files below a folder. It leaves out .git, which holds no files
-// of the user.
+// of the user. What cannot be read is listed as lost, and the rest is kept.
 func (r *Repo) walk(top string) (map[string]*entry, error) {
 	out := map[string]*entry{}
 	err := filepath.WalkDir(top, func(path string, d fs.DirEntry, err error) error {
 		switch {
 		case r.ctx.Err() != nil:
 			return r.ctx.Err()
-		case err != nil:
+		case err != nil && path == top:
 			return fmt.Errorf("%s: %w", path, cause(err))
 		case path == top:
 			return nil
+		case errors.Is(err, fs.ErrNotExist): // deleted meanwhile
+			return nil
 		case d.Name() == ".git" && d.IsDir():
 			return filepath.SkipDir
-		case d.Name() == ".git" || d.IsDir():
+		case d.Name() == ".git" || d.IsDir() && err == nil:
 			return nil
 		}
-		e, err := look(path)
+		var e *entry
+		if err == nil {
+			e, err = look(path)
+		}
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
 		if err != nil {
-			return fmt.Errorf("%s: %w", path, cause(err))
+			e = &entry{path: path, mode: "100644", lost: true}
 		}
 		if e != nil {
 			name, err := filepath.Rel(top, path)
@@ -180,7 +187,7 @@ func (r *Repo) walk(top string) (map[string]*entry, error) {
 // alike tells whether two files have the same content.
 func alike(a, b *entry) (bool, error) {
 	link := a.mode == "120000"
-	if a.size != b.size || link != (b.mode == "120000") {
+	if a.lost || b.lost || a.size != b.size || link != (b.mode == "120000") {
 		return false, nil
 	}
 	if link {
@@ -249,20 +256,27 @@ func (r *Repo) comparePair(c *Comparison) error {
 		}
 		return f
 	}
+	if p.name == "" {
+		p.cover(in)
+	}
 	var fs []*doc.File
-	var added []string
-	gone := map[int64][]string{} // by size
+	var gone, added []string
 	for path, o := range in[0] {
+		if r.ctx.Err() != nil {
+			return r.ctx.Err()
+		}
 		n := in[1][path]
 		if n == nil {
-			gone[o.size] = append(gone[o.size], path)
+			gone = append(gone, path)
 			continue
 		}
-		eq, err := alike(o, n)
-		if err != nil {
-			return fmt.Errorf("%s: %w", path, cause(err))
+		if o.lost { // its mode is not known
+			o.mode = n.mode
+		} else if n.lost {
+			n.mode = o.mode
 		}
-		if !eq || o.mode != n.mode {
+		eq, err := alike(o, n) // after an error, loading the file says what is wrong
+		if err != nil || !eq || o.mode != n.mode {
 			status := byte('M')
 			if (o.mode == "120000") != (n.mode == "120000") {
 				status = 'T'
@@ -275,42 +289,114 @@ func (r *Repo) comparePair(c *Comparison) error {
 			added = append(added, path)
 		}
 	}
+	slices.Sort(gone)
 	slices.Sort(added)
-	for _, ps := range gone {
-		slices.Sort(ps)
+	was, err := r.renamed(in, gone, added)
+	if err != nil {
+		return err
 	}
+	moved := map[string]bool{}
 	for _, path := range added {
 		n := in[1][path]
-		was := -1
-		for i, before := range gone[n.size] {
-			if n.size == 0 {
-				break
-			}
-			eq, err := alike(in[0][before], n)
-			if err != nil {
-				return fmt.Errorf("%s: %w", path, cause(err))
-			}
-			if eq {
-				was = i
-				break
-			}
-		}
-		if was < 0 {
+		if before, ok := was[path]; ok {
+			moved[before] = true
+			fs = append(fs, file('R', path, before, in[0][before], n))
+		} else {
 			fs = append(fs, file('A', path, path, nil, n))
-			continue
 		}
-		before := gone[n.size][was]
-		gone[n.size] = slices.Delete(gone[n.size], was, was+1)
-		fs = append(fs, file('R', path, before, in[0][before], n))
 	}
-	for _, ps := range gone {
-		for _, path := range ps {
+	for _, path := range gone {
+		if !moved[path] {
 			fs = append(fs, file('D', path, path, in[0][path], nil))
 		}
 	}
 	slices.SortFunc(fs, func(a, b *doc.File) int { return strings.Compare(a.Path, b.Path) })
 	c.Files = fs
 	return nil
+}
+
+// cover leaves out what is below a folder that cannot be read on the other side.
+// Those files would seem to be added or removed. The folder is listed instead.
+func (p *pair) cover(in [2]map[string]*entry) {
+	for i := range in {
+		for path, e := range in[i] {
+			if !e.lost {
+				continue
+			}
+			o := 1 - i
+			full := p.where(o, path)
+			if s, err := os.Lstat(full); err != nil || !s.IsDir() {
+				continue
+			}
+			for below := range in[o] {
+				if strings.HasPrefix(below, path+"/") {
+					delete(in[o], below)
+				}
+			}
+			if in[o][path] == nil {
+				in[o][path] = &entry{path: full, mode: "100644", lost: true}
+			}
+		}
+	}
+}
+
+// renamed finds the old name of each added file that has the content of a
+// removed one. It reads a file at most once, and only if another has its size.
+func (r *Repo) renamed(in [2]map[string]*entry, gone, added []string) (map[string]string, error) {
+	type content struct {
+		link bool
+		size int64
+		sum  [sha256.Size]byte
+	}
+	of := func(e *entry) content { return content{link: e.mode == "120000", size: e.size} }
+	sizes := [2]map[content]bool{{}, {}}
+	for i, paths := range [][]string{gone, added} {
+		for _, path := range paths {
+			if e := in[i][path]; e.size > 0 && !e.lost {
+				sizes[i][of(e)] = true
+			}
+		}
+	}
+	old, was := map[content][]string{}, map[string]string{}
+	for i, paths := range [][]string{gone, added} {
+		for _, path := range paths {
+			if r.ctx.Err() != nil {
+				return nil, r.ctx.Err()
+			}
+			e := in[i][path]
+			c := of(e)
+			if e.lost || !sizes[1-i][c] {
+				continue
+			}
+			var err error
+			if c.sum, err = e.sum(); err != nil {
+				continue // it counts as added or removed, and loading it says what is wrong
+			}
+			if i == 0 {
+				old[c] = append(old[c], path)
+			} else if same := old[c]; len(same) > 0 {
+				was[path], old[c] = same[0], same[1:]
+			}
+		}
+	}
+	return was, nil
+}
+
+// sum is a checksum of the content.
+func (e *entry) sum() (s [sha256.Size]byte, err error) {
+	if e.mode == "120000" {
+		return sha256.Sum256([]byte(e.target)), nil
+	}
+	f, err := os.Open(e.path)
+	if err != nil {
+		return s, err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err = io.Copy(h, f); err == nil {
+		h.Sum(s[:0])
+	}
+	return s, err
 }
 
 // loadPair reads one complete diff.
@@ -323,6 +409,7 @@ func (r *Repo) loadPair(f *doc.File) Loaded {
 		at[1] = r.pair.where(1, f.Path)
 	}
 	var es [2]*entry
+	changed := false
 	for i, path := range at {
 		if path == "" {
 			continue
@@ -332,9 +419,17 @@ func (r *Repo) loadPair(f *doc.File) Loaded {
 			return Loaded{Err: cause(err)}
 		}
 		if e == nil {
-			return Loaded{Err: errChanged}
+			if s, err := os.Stat(path); err == nil && s.IsDir() {
+				if _, err = os.ReadDir(path); err != nil {
+					return Loaded{Err: fmt.Errorf("this folder cannot be read: %w", cause(err))}
+				}
+			}
+			changed = true // unless the other side says more
 		}
 		es[i] = e
+	}
+	if changed {
+		return Loaded{Err: errChanged}
 	}
 	if f.Status == 'T' {
 		a, b := r.diffPair(es[0], nil), r.diffPair(nil, es[1])
@@ -380,14 +475,15 @@ func (r *Repo) diffPair(o, n *entry) Loaded {
 		}
 		x, old := part(o, "-")
 		y, now := part(n, "+")
-		if o != nil && n != nil && o.target == n.target {
-			return Loaded{Err: errChanged}
+		if o != nil && n != nil && o.target == n.target { // only the name differs
+			y, old, now = 1, "", " "+now[1:]
 		}
 		fmt.Fprintf(&b, "@@ -1,%d +1,%d @@\n%s%s", x, y, old, now)
 		return Loaded{Text: doc.Parse(b.String())[0]}
 	}
-	// Without a repository, only the user's own settings could change the text.
-	c := r.command(append([]string{"-c", "core.autocrlf=false"}, diffArgs("--no-index", "--text", "--no-renames", "-U1000000000", "--", words[0], words[1])...)...)
+	// Without a repository, only the user's own settings and attributes could
+	// change the text. See also command.
+	c := r.command(append([]string{"-c", "core.autocrlf=false", "-c", "core.attributesFile=" + os.DevNull}, diffArgs("--no-index", "--text", "--no-renames", "-U1000000000", "--", words[0], words[1])...)...)
 	var e bytes.Buffer
 	c.Stderr = &e
 	out, err := c.Output()
@@ -399,7 +495,18 @@ func (r *Repo) diffPair(o, n *entry) Loaded {
 	}
 	ts := doc.Parse(string(out))
 	switch len(ts) {
-	case 0: // only the name or the permission differs
+	case 0: // only the name or the permission should differ
+		if o == nil {
+			o = &entry{path: os.DevNull}
+		}
+		if n == nil {
+			n = &entry{path: os.DevNull}
+		}
+		if eq, err := alike(o, n); err != nil {
+			return Loaded{Err: cause(err)}
+		} else if !eq {
+			return Loaded{Err: errors.New("the contents differ, but git shows no difference")}
+		}
 		return Loaded{Text: doc.Parse(b.String())[0]}
 	case 1:
 		return Loaded{Text: ts[0]}

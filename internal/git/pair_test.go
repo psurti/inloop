@@ -175,3 +175,117 @@ func TestPairInARepository(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 }
+
+// listed gives each file with its status, its old name, and its lines or error.
+func listed(t *testing.T, old, now string) string {
+	t.Helper()
+	p, c := paired(t, old, now, "")
+	var b strings.Builder
+	for i, g := range p.Load(c.Base, c.Commit, c.Files) {
+		f := c.Files[i]
+		fmt.Fprintf(&b, "%c %s<%s ", f.Status, f.Path, f.OldPath)
+		if g.Err != nil {
+			fmt.Fprintf(&b, "error: %v\n", g.Err)
+		} else {
+			fmt.Fprintf(&b, "%s\n", strings.ReplaceAll(sketch(g.Text), "\n", "|"))
+		}
+	}
+	return b.String()
+}
+
+func folders(t *testing.T) (l, r string) {
+	d := t.TempDir()
+	for _, s := range []string{"/l", "/r"} {
+		if err := os.Mkdir(d+s, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return d + "/l", d + "/r"
+}
+
+// A link that leads to no ordinary file counts as itself.
+func TestPairOfLinks(t *testing.T) {
+	l, r := folders(t)
+	for path, to := range map[string]string{l + "/a": "nowhere", r + "/b": "nowhere", r + "/masked": os.DevNull, r + "/new": os.DevNull} {
+		if err := os.Symlink(to, path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(t, l+"/masked", "text\n", 0o644)
+	want := "R b<a  nowhere|\nT masked<masked -text|+/dev/null|\nA new<new +/dev/null|\n"
+	if got := listed(t, l, r); got != want {
+		t.Errorf("got\n%sand not\n%s", got, want)
+	}
+}
+
+// Attributes of the user must not hide a difference.
+func TestPairWithAttributes(t *testing.T) {
+	d := t.TempDir()
+	t.Setenv("HOME", d)
+	t.Setenv("XDG_CONFIG_HOME", d+"/config")
+	write(t, d+"/config/git/attributes", "* text=auto\n", 0o644)
+	write(t, d+"/crlf", "a\r\n", 0o644)
+	write(t, d+"/lf", "a\n", 0o644)
+	r, c := paired(t, d+"/crlf", d+"/lf", "")
+	g := r.Load("", "", c.Files)[0]
+	if g.Err != nil || sketch(g.Text) != "-a\n+a\n" || len(g.Text.Notes) != 1 {
+		t.Errorf("%+v", g)
+	}
+}
+
+// What cannot be read is listed with the reason, and does not hide the rest.
+func TestPairUnreadable(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root can read everything")
+	}
+	l, r := folders(t)
+	shut := func(path string) {
+		if err := os.Chmod(path, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { os.Chmod(path, 0o755) })
+	}
+	write(t, l+"/changed", "1\n", 0o644)
+	write(t, r+"/changed", "2\n", 0o644)
+	write(t, l+"/file", "x\n", 0o755)
+	write(t, r+"/file", "x\n", 0o755)
+	shut(r + "/file")
+	write(t, l+"/new/below", "x\n", 0o644)
+	write(t, r+"/new/below", "x\n", 0o644)
+	shut(r + "/new")
+	write(t, l+"/old/below", "x\n", 0o644)
+	write(t, r+"/old/below", "x\n", 0o644)
+	write(t, r+"/older", "o\n", 0o644)
+	shut(l + "/old")
+	write(t, l+"/only/below", "x\n", 0o644)
+	shut(l + "/only")
+	folder := "error: this folder cannot be read: permission denied\n"
+	want := "M changed<changed -1|+2|\nM file<file error: permission denied\nM new<new " + folder + "M old<old " + folder + "A older<older +o|\nD only<only " + folder
+	if got := listed(t, l, r); got != want {
+		t.Errorf("got\n%sand not\n%s", got, want)
+	}
+}
+
+// Files of one size are told apart by their content, and each has one old name.
+func TestPairOfManyRenames(t *testing.T) {
+	l, r := folders(t)
+	const n = 300
+	for i := range n {
+		write(t, fmt.Sprintf("%s/l%03d", l, i), fmt.Sprintf("%03d\n", i), 0o644)
+		write(t, fmt.Sprintf("%s/r%03d", r, i), fmt.Sprintf("%03d\n", n+9-i), 0o644) // ten of them are new
+	}
+	write(t, l+"/x1", "same text\n", 0o644)
+	write(t, l+"/x2", "same text\n", 0o644)
+	write(t, r+"/y1", "same text\n", 0o644)
+	_, c := paired(t, l, r, "")
+	count := map[byte]int{}
+	for _, f := range c.Files {
+		count[f.Status]++
+		if f.Path == "r020" && f.OldPath != "l289" || f.Path == "y1" && f.OldPath != "x1" || f.Path == "r000" && f.Status != 'A' {
+			t.Errorf("%c %s from %s", f.Status, f.Path, f.OldPath)
+		}
+	}
+	if count['R'] != n-10+1 || count['A'] != 10 || count['D'] != 10+1 {
+		t.Errorf("%v", count)
+	}
+}

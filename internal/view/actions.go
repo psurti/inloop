@@ -177,10 +177,17 @@ func (a *App) openFile() {
 			err = errors.New("this version does not have the file")
 		case e != nil && f.read:
 			err = errors.New("it cannot be found any more")
+		case e != nil && f.pair:
+			err = errors.New("it cannot be found any more")
+			if l, e := os.Lstat(path); e == nil && l.Mode()&os.ModeSymlink != 0 {
+				err = errors.New("the link leads to no file")
+			}
 		case e != nil:
 			err = errors.New("the file is not in the working folder")
 		case info.IsDir():
 			err = errors.New("it is a folder")
+		case f.pair && !info.Mode().IsRegular():
+			err = errors.New("the link leads to no file")
 		case line > 0 && info.Size() < 4*doc.MaxSize:
 			if b, e := os.ReadFile(path); e == nil {
 				now := doc.Added(string(b)).SideLines(1)

@@ -842,9 +842,6 @@ func (f *file) take(g git.Loaded) {
 	}
 	f.text = g.Text
 	f.facts = append(slices.Clone(f.facts), g.Text.Notes...)
-	if len(g.Text.Units) == 0 && len(f.facts) == 0 {
-		f.facts = []string{"The file is empty"}
-	}
 	if f.Group == doc.Untracked && !f.Counted {
 		n := *f.File
 		n.Added, n.Counted = len(g.Text.Lines), true
@@ -863,6 +860,9 @@ func (f *file) take(g git.Loaded) {
 		}
 		f.File = &n
 		f.facts = append(f.Facts(), g.Text.Notes...) // of a renamed file, they say whether its content changed
+	}
+	if len(g.Text.Units) == 0 && len(f.facts) == 0 {
+		f.facts = []string{"The file is empty"}
 	}
 }
 

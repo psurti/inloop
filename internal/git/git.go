@@ -73,6 +73,9 @@ func (r *Repo) command(args ...string) *exec.Cmd {
 			return slices.Contains(Strays, name)
 		})
 	}
+	if r.Paired() {
+		env = append(env, "GIT_ATTR_NOSYSTEM=1")
+	}
 	if r.Hidden() {
 		env = append(env, "GIT_NO_LAZY_FETCH=1") // see online
 	}

@@ -195,6 +195,9 @@ it changes while resolving conflicts are kept for 14 days. Only you can read the
 
 `make help` lists the rest.
 
+GitHub runs `make check` on macOS and Linux and `make dist` for every pull request. It leaves out the speed
+checks of `make test`, because its computers are not equally quick. Run those yourself.
+
 ## Release
 
 A release has inloop for macOS and Linux, each for Arm and Intel processors. To make one, push a tag:

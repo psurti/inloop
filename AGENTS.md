@@ -69,6 +69,8 @@ keys or pages, also run `make screens`. Report what failed or was skipped.
 | `internal/view` | What is on the screen and what keys do. Knows nothing about the terminal library |
 | `internal/term` | The terminal: drawing, keys, mouse, clipboard, editor |
 | `internal/testrepo` | Throwaway repositories for tests |
+| `install.sh` | Installs a release, for `curl ... \| sh`. Uses plain `sh`, and never edits the shell's files |
+| `test/install` | Tests `install.sh` with stand-ins for `curl` and `gh`, without the network |
 | `test/all` | Runs all tests for `make test` and `make race`, those of `internal/view` and `internal/git` in several processes. It lists the tests that measure time, which must run alone |
 | `test/terminal` | Python tests in a simulated terminal, using the `inloopdebug` build |
 

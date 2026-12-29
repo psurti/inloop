@@ -17,12 +17,29 @@ AI agents can edit six files before you finish a sip of coffee. `inloop` is the 
 
 ## Install
 
+On macOS and Linux, with [gh](https://cli.github.com) installed and logged in (`gh auth login`),
+because this repository is private:
+
+    curl -fsSL -H "Authorization: Bearer $(gh auth token)" -H "Accept: application/vnd.github.raw" https://api.github.com/repos/psurti/inloop/contents/install.sh | sh
+
+This installs the newest [release](#release) as `~/.local/bin/inloop`, after checking its checksum.
+Run it again to update. If `curl` reports the error 401 or 404, `gh` is not logged in, or your account
+cannot see this repository. For another version or folder, put the settings before `sh`, not before `curl`:
+
+    curl ... | INLOOP_VERSION=v0.4.0 INLOOP_INSTALL_DIR="$HOME/bin" sh
+
+Or compile it yourself:
+
     make install         # needs Go 1.27.5 or later; `make` alone compiles ./inloop
 
-Or download a [release](#release). Two short names for `~/.zshrc` or `~/.bashrc`, if you like:
+Some short names for `~/.zshrc` or `~/.bashrc`, if you like. `install.sh` prints the first four, as
+the version it installed needs them, but does not add them:
 
-    alias il='inloop'            # your current changes
-    alias ilv='inloop review'    # pull requests on GitHub
+    alias il='inloop'                    # your current changes
+    alias ilv='inloop review'            # pull requests on GitHub
+    alias ilb='inloop show main...HEAD'  # this branch. Change main if yours has another name
+    alias ill='inloop show HEAD~1 HEAD'  # the last commit
+    alias ild='inloop diff'              # two files or folders, from v0.4.0 on
 
 `inloop` was called `zm` up to version 0.2.1. When it first starts, it takes over the settings, unsaved conflict
 decisions, backups and unsent comments of `zm`. Before that, save and close the editor windows that
@@ -191,11 +208,7 @@ pass:
     gh workflow run release.yml -f version=v1.2.3
 
 Add `-f publish=false` to only check and build, without a tag or a release. A version such as
-`v1.2.3-rc.1` becomes a pre-release. To install the newest release:
-
-    gh release download -R psurti/inloop -p "inloop-macos-$(uname -m).tar.gz" -O - | tar -xz    # on a Mac
-    gh release download -R psurti/inloop -p "inloop-linux-$(uname -m).tar.gz" -O - | tar -xz    # on Linux
-    ./inloop --version
+`v1.2.3-rc.1` becomes a pre-release, which `install.sh` installs only with `INLOOP_VERSION`. See [Install](#install).
 
 macOS blocks a copy downloaded with a browser, because Apple has not notarized it.
 

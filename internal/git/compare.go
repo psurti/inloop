@@ -164,6 +164,9 @@ func fatal(err error) string {
 
 // Compare lists the files that differ. It takes a resolved comparison.
 func (r *Repo) Compare(c *Comparison) error {
+	if r.Paired() {
+		return r.comparePair(c)
+	}
 	a := []string{c.Base}
 	if c.Commit != "" {
 		a = append(a, c.Commit)

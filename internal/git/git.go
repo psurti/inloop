@@ -21,6 +21,7 @@ type Repo struct {
 
 	folder string        // around a hidden copy, or ""
 	turn   chan struct{} // holds one download at a time in a hidden copy
+	pair   *pair         // two paths to compare instead of a repository, or nil
 	source string        // the commit whose .gitattributes count, or "" for those of the working folder
 }
 
@@ -66,11 +67,13 @@ func (r *Repo) command(args ...string) *exec.Cmd {
 	c.Dir = r.Top
 	apart(c)
 	env := os.Environ()
-	if r.Hidden() {
+	if r.Hidden() || r.Paired() {
 		env = slices.DeleteFunc(env, func(s string) bool {
 			name, _, _ := strings.Cut(s, "=")
 			return slices.Contains(Strays, name)
 		})
+	}
+	if r.Hidden() {
 		env = append(env, "GIT_NO_LAZY_FETCH=1") // see online
 	}
 	c.Env = append(env, "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C", "GIT_TERMINAL_PROMPT=0")

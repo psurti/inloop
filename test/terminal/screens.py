@@ -113,4 +113,34 @@ for apple in (True,False):
         if b: wrong.append((i,repr(k),b[:2]))
       r.key('\x07\x07\x07q'); e=r.end(); bad+=len(wrong)+bool(e)
       if wrong or e or r.vt.un: print('path',args,apple,w,h,'wrong',wrong[:2],'exit',e,r.vt.un)
+
+# inloop diff, with two folders and with two files, in a folder that is not in a repository.
+F=os.path.realpath(tempfile.mkdtemp()); L=F+'/old'; N=F+'/new'
+for side,word in ((L,'before'),(N,'after')):
+    os.makedirs(side+'/sub')
+    open(side+'/a.go','w').write('package a\n\n'+''.join(f'var v{i} = "{word if i%20==3 else "same"} \u65e5\u672c \U0001f44d\U0001f3fd"\t// {i}\n' for i in range(90)))
+    open(side+'/sub/notes.md','w').write(f'# Notes \u65e5\u672c\n\nWords {word}.\n\n| a | b |\n|---|---|\n| 1 | {word} |\n\n'+'More text to read here.\n\n'*40)
+    open(side+'/data.bin','wb').write(b'\0'+word.encode())
+    open(f'{side}/moved \u65e5\u672c {word}.txt','w').write('The same text\n')
+    open(f'{side}/only {word}.txt','w').write(f'Only {word} \x1b[2J\n')
+    os.symlink('nowhere '+word,side+'/link')
+for apple in (True,False):
+  for w,h in ((120,30),(200,50),(80,24)):
+    for args,first in (((L,N),('a.go','var v3 ')+('3 Compare',)*(w>150)),((L+'/a.go',N+'/a.go'),('var v3 ','after')),((L+'/sub/notes.md',N+'/sub/notes.md','docs/\u65e5\u672c.md'),('old \u2192 new','Words after')),(('/dev/null',N+'/a.go','a.go'),('+92 -0','package a'))):
+      r=Z(F,w,h,apple,args=('diff',*args)); wrong=[]
+      if not r.ready(): wrong.append('not ready')
+      r.read(.3); b=r.check(); tot+=1
+      if b or any(r.row(x)<0 for x in first): wrong.append((first,b[:2]))
+      steps=[('1','inloop diff compares'),('2','inloop diff compares')]
+      if args[0]==L: steps+=[(']',x) for x in ('data.bin','link','moved','only after','only before','notes.md')]
+      for k,what in steps:
+        r.key(k,.2); b=r.check(); tot+=1
+        if b or r.row(what)<0: wrong.append((k,what,b[:2]))
+      for i in range(40):
+        k=random.choice(keys); r.key(k,.02)
+        if i%20==19: r.resize(*random.choice(((100,28),(155,40),(41,12),(w,h)))); r.read(.25)
+        b=r.check(); tot+=1
+        if b: wrong.append((i,repr(k),b[:2]))
+      r.key('\x07\x07\x07q'); e=r.end(); bad+=len(wrong)+bool(e)
+      if wrong or e or r.vt.un: print('diff',args,apple,w,h,'wrong',wrong[:2],'exit',e,r.vt.un)
 print('screens',tot,'wrong',bad)

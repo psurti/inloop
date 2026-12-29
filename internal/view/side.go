@@ -134,7 +134,7 @@ func (a *App) tabAt() []int {
 	if a.cmp != nil || a.hub != nil {
 		n = 3
 	}
-	if a.reading() || a.repo.Hidden() {
+	if a.reading() || a.alone() {
 		n = 1
 	}
 	var at []int
@@ -148,7 +148,7 @@ func (a *App) setTab(t int) {
 	if a.reading() {
 		t = tabFiles
 	}
-	if a.repo.Hidden() {
+	if a.alone() {
 		t = tabCompare
 	}
 	a.tab = t

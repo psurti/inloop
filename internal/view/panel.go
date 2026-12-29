@@ -36,6 +36,9 @@ func (a *App) showBlame() {
 	case a.reading():
 		a.msg = "This file is shown without git, so there is no blame"
 		return
+	case a.repo.Paired():
+		a.msg = "Two paths are compared without a repository, so there is no blame"
+		return
 	case a.sideFocus:
 		a.msg = "Press Tab for the code first"
 		return

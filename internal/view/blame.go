@@ -137,7 +137,7 @@ func (a *App) watchLine() {
 		a.closePanel()
 	}
 	switch {
-	case !ok || a.cut() || a.getting != 0 && a.repo.Hidden() || // the fetch would wait for it
+	case !ok || a.repo.Paired() || a.cut() || a.getting != 0 && a.repo.Hidden() || // the fetch would wait for it
 		a.Typing() || a.refreshing || a.asking != nil && a.asking.about == v:
 		a.unrest()
 		return

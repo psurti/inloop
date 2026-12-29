@@ -184,6 +184,18 @@ func New(repo *git.Repo, engine colour.Engine, h Hooks) *App {
 	return a
 }
 
+// alone is true if there are neither changes nor history to show, but only the
+// Compare tab: in a hidden copy, and for two paths.
+func (a *App) alone() bool { return a.repo.Hidden() || a.repo.Paired() }
+
+// missingTabs says why the other tabs are not there.
+func (a *App) missingTabs() string {
+	if a.repo.Paired() {
+		return onlyPaths
+	}
+	return noClone
+}
+
 // Start reads the repository and opens the first screen it calls for.
 func (a *App) Start() {
 	if a.reading() {
@@ -196,8 +208,8 @@ func (a *App) Start() {
 	if a.hub != nil {
 		a.startReview()
 	}
-	if a.repo.Hidden() { // it has neither files nor history
-		a.state, a.changes = &git.State{}, &document{empty: noClone}
+	if a.alone() {
+		a.state, a.changes = &git.State{}, &document{empty: a.missingTabs()}
 		return
 	}
 	a.background(func() { a.repo.SweepTrees(a.hooks.Trees) })
@@ -838,6 +850,20 @@ func (f *file) take(g git.Loaded) {
 		n.Added, n.Counted = len(g.Text.Lines), true
 		f.File = &n
 	}
+	if f.pair && !f.Counted {
+		n := *f.File
+		n.Counted = true
+		for _, u := range g.Text.Units {
+			if u.Change && u.O >= 0 {
+				n.Removed++
+			}
+			if u.Change && u.N >= 0 {
+				n.Added++
+			}
+		}
+		f.File = &n
+		f.facts = append(f.Facts(), g.Text.Notes...) // of a renamed file, they say whether its content changed
+	}
 }
 
 // Ready is true when nothing is left to load or colour.
@@ -900,6 +926,10 @@ func (a *App) refresh() {
 	a.refreshing = true
 	if a.reading() {
 		a.refreshPath()
+		return
+	}
+	if a.repo.Paired() {
+		a.refreshPair()
 		return
 	}
 	if s := a.sites[""]; s != nil { // its servers know the files as they were

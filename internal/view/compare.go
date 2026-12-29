@@ -35,6 +35,39 @@ func compareDoc(c *git.Comparison) *document {
 	return d
 }
 
+const onlyPaths = "inloop diff compares two paths, without the changes and history of a repository"
+
+// compareDoc also notes where the files are, if two paths are compared.
+func (a *App) compareDoc(c *git.Comparison) *document {
+	d := compareDoc(c)
+	if a.repo.Paired() {
+		for _, f := range d.files {
+			f.pair, f.abs = true, a.repo.NewFile(f.File)
+		}
+	}
+	return d
+}
+
+// refreshPair reads two paths again.
+func (a *App) refreshPair() {
+	d, c := a.cmpDoc, *a.cmp
+	a.background(func() {
+		err := a.repo.Compare(&c)
+		a.post(func() {
+			switch {
+			case d == nil || a.doc != d:
+				a.refreshed("Refreshed")
+				return
+			case err != nil:
+				a.refreshed("The comparison is not refreshed: " + err.Error())
+				return
+			}
+			next := a.compareDoc(&c)
+			a.swap(&swap{old: d, next: next, install: func() { a.cmp, a.cmpDoc = &c, next }, left: func() {}}, 0)
+		})
+	})
+}
+
 // startCompare reads the comparison that inloop was started with.
 func (a *App) startCompare() {
 	a.newAsk()
@@ -43,7 +76,7 @@ func (a *App) startCompare() {
 	a.background(func() {
 		err := a.repo.Compare(&c)
 		a.arrive(func() {
-			d := compareDoc(&c)
+			d := a.compareDoc(&c)
 			if err != nil {
 				d.empty = err.Error()
 			}

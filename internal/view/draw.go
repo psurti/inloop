@@ -683,7 +683,7 @@ func (a *App) drawSide(f *Frame) {
 	if a.reading() {
 		names = []string{"1 Files"}
 	}
-	if a.repo.Hidden() {
+	if a.alone() {
 		names = names[2:]
 	}
 	for i, name := range names[:len(at)-1] {
@@ -841,6 +841,9 @@ func (a *App) helpLines() []help {
 		return a.readingHelp(move)
 	}
 	third := "the comparison of inloop -r"
+	if a.repo.Paired() {
+		third = "to the comparison"
+	}
 	if a.hub != nil {
 		third = "the open pull request, or the list"
 	}
@@ -855,7 +858,7 @@ func (a *App) helpLines() []help {
 		{"t", "colours: tree-sitter or TextMate"}, {"T", "theme: dark, light or reader"}, {"r", "refresh"},
 		{"Esc  Ctrl+G", "close what is open"}, {"?", "this help"}, {"q", "quit"},
 	}
-	if a.repo.Hidden() {
+	if a.alone() {
 		both = slices.DeleteFunc(both, func(h help) bool { return h.keys == "1  2" || h.keys == "R" })
 	}
 	if a.sideFocus {
@@ -871,7 +874,7 @@ func (a *App) helpLines() []help {
 	if a.hub != nil {
 		both = append([]help{{"C", "the comments on the line"}, {"a", "write a comment or a reply"}, {"S", "list your comments, to send them"}, {"N  P", "next, previous unresolved comment"}}, both...)
 	}
-	return append(append(move, []help{
+	own := []help{
 		{"n  p", "next, previous change"}, {"]  [", "next, previous file"},
 		{"Enter  c", "collapse or expand a file or section, all files"}, {"e  E", "more context below, above"},
 		{"Left  Right, Ctrl+B Ctrl+F", "along the line, or side of two pages"}, {"Esc b  Esc f, Option+arrows", "previous, next word"},
@@ -884,7 +887,13 @@ func (a *App) helpLines() []help {
 		{"z", "only this file; again for all"},
 		{"m, or drag", "start selecting lines"}, {"y  Esc w", "copy the selected lines"},
 		{"Y", "copy the path, identifier or address"},
-	}...), both...)
+	}
+	if a.repo.Paired() { // these need the files around the two
+		own = slices.DeleteFunc(own, func(h help) bool {
+			return slices.Contains([]string{"B", "d  Backspace", ",  .", "u  i", "Ctrl+C"}, h.keys)
+		})
+	}
+	return append(append(move, own...), both...)
 }
 
 func (a *App) helpRows() int { return max(1, min(len(a.helpLines()), a.H-5)) }

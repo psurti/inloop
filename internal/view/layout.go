@@ -16,8 +16,9 @@ type file struct {
 	*doc.File
 	text     *doc.Text
 	facts    []string // rows shown under the header
-	abs      string   // the full path, for a file that was opened by its path or by following a name
+	abs      string   // the full path, for a file that was opened by its path or by following a name, or that inloop diff compares
 	read     bool     // it was opened by its path, without a repository
+	pair     bool     // it is one of two paths that are compared
 	problem  string   // why there is no text to show
 	message  bool     // this is the commit's own text, not a file
 	meta     int      // rows of a message that describe the commit

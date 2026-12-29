@@ -313,6 +313,10 @@ func (a *App) newLine(f *file, r *vrow, side int) int {
 
 // look asks a language server about the name at the cursor.
 func (a *App) look(k lsp.Kind) {
+	if a.repo.Paired() {
+		a.msg = "inloop diff knows only the two paths, so it follows no names"
+		return
+	}
 	if a.sideFocus {
 		a.msg = "Press Tab for the code first"
 		return

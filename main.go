@@ -34,6 +34,7 @@ usage: inloop                                    uncommitted changes and history
        inloop -r REVISION [-- PATH...]           a commit and the working files
        inloop -r REVISION REVISION [-- PATH...]  two commits
        inloop review [ADDRESS]                   open pull requests on GitHub
+       inloop diff OLD NEW [NAME]                two files, or two folders
        inloop PATH                               a file, or files of a folder
        inloop FILE:LINE[:COLUMN]                 a file at a line
 
@@ -56,11 +57,19 @@ project, inloop downloads the files of a pull request to a temporary copy when y
 it, and the history when you first press B. It removes the copy when it ends, unless you
 changed something there.
 
+inloop diff compares two paths, with or without a repository. NAME is what to call a file.
+To make inloop the tool of git difftool:
+
+  git config --global diff.tool inloop
+  git config --global difftool.inloop.cmd 'inloop diff "$LOCAL" "$REMOTE" "$MERGED"'
+
+git difftool then opens inloop for one file after the other, and git difftool -d opens it once
+for all of them.
+
 inloop PATH shows a file as it is now, inside or outside a repository, and Markdown as a
-page. It shows no changes. For a file called review, type inloop ./review, because
-inloop review shows pull requests. inloop FILE:120 or FILE:120:8 starts at that line and
-column, in the text of a Markdown file. If a file has that whole name, inloop opens that
-one instead.
+page. It shows no changes. For a file called review or diff, type inloop ./review or
+inloop ./diff. inloop FILE:120 or FILE:120:8 starts at that line and column, in the text
+of a Markdown file. If a file has that whole name, inloop opens that one instead.
 
 Press ? inside inloop for its keys. Set NO_COLOR=1 to turn colour off.
 `
@@ -91,6 +100,18 @@ func revisions(args []string) (q git.Question, err error) {
 	return q, nil
 }
 
+// pair reads the words after diff. git gives an empty name where it has none.
+func pair(ctx context.Context, args []string) (*git.Repo, *git.Comparison, error) {
+	if len(args) < 2 || len(args) > 3 {
+		return nil, nil, errors.New("diff takes two files or two folders. For a file called diff, use inloop ./diff")
+	}
+	name := ""
+	if len(args) == 3 {
+		name = args[2]
+	}
+	return git.OpenPair(ctx, args[0], args[1], name)
+}
+
 // path reads the words that name a file or a folder.
 func path(args []string) (*files.Target, error) {
 	if args[0] == "--" {
@@ -109,7 +130,7 @@ func run() int {
 		fmt.Fprintln(os.Stderr, "inloop:", doc.Clean(err.Error()))
 		return 2
 	}
-	review := false
+	review, two := false, false
 	var place *github.Address // of the project to review, or nil for that of the current folder
 	var read *files.Target
 	if len(os.Args) > 1 {
@@ -120,6 +141,8 @@ func run() int {
 				return wrong(err)
 			}
 			ask = &q
+		case "diff":
+			two = true
 		case "review":
 			if len(os.Args) > 3 {
 				return wrong(errors.New("review takes only one address"))
@@ -146,7 +169,7 @@ func run() int {
 				}
 			}
 		}
-		if ask == nil && !review && read == nil {
+		if ask == nil && !review && !two && read == nil {
 			fmt.Fprintf(os.Stderr, "inloop does not know %q\n\n%s", os.Args[1], usage)
 			return 2
 		}
@@ -159,8 +182,13 @@ func run() int {
 	defer cancel() // stops git commands that still run
 	var dir string
 	var repo *git.Repo
+	var cmp *git.Comparison
 	var err error
-	if read == nil {
+	if two {
+		if repo, cmp, err = pair(ctx, os.Args[2:]); err != nil {
+			return wrong(err)
+		}
+	} else if read == nil {
 		if dir, err = os.Getwd(); err != nil {
 			return fail(err)
 		}
@@ -169,7 +197,6 @@ func run() int {
 			return fail(err)
 		}
 	}
-	var cmp *git.Comparison
 	if ask != nil {
 		ask.Dir = dir
 		if cmp, err = repo.Resolve(*ask); err != nil {

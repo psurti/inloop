@@ -28,6 +28,12 @@ func (r *Repo) Load(base, commit string, fs []*doc.File) []Loaded {
 	if len(fs) == 0 {
 		return res
 	}
+	if r.Paired() {
+		for i, f := range fs {
+			res[i] = r.loadPair(f)
+		}
+		return res
+	}
 	switch fs[0].Group {
 	case doc.Conflicted, doc.Untracked:
 		for i, f := range fs {

@@ -107,8 +107,8 @@ func (a *App) Key(k string) {
 		a.prefix = true
 		return
 	}
-	if a.repo.Hidden() && (k == "1" || k == "2" || k == "R") {
-		a.msg = noClone
+	if a.alone() && (k == "1" || k == "2" || k == "R") {
+		a.msg = a.missingTabs()
 		return
 	}
 	if a.sideFocus && a.sideKey(k) {

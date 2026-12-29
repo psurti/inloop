@@ -39,6 +39,21 @@ To compare commits, branches or tags, name them as for `git diff`:
     inloop -r main feature           # two branches; main..feature means the same
     inloop -r main...feature -- src  # what feature changed in src since it left main
 
+To compare two files or two folders, with or without a repository:
+
+    inloop diff old.go new.go
+    inloop diff release-1/ release-2/
+
+git can use this as its diff tool:
+
+    git config --global diff.tool inloop
+    git config --global difftool.inloop.cmd 'inloop diff "$LOCAL" "$REMOTE" "$MERGED"'
+
+Then `git difftool -d` opens all changed files in one inloop, and `git difftool` one after the
+other. Both take what `git diff` takes, such as `--staged`. In a folder, a file with the same
+content under another name is shown as renamed. Blame, history and following names need a
+repository, so they do not work there. For a file called `diff`, type `inloop ./diff`.
+
 To read the open pull requests of a project on GitHub, with [gh](https://cli.github.com)
 installed and logged in:
 
@@ -74,7 +89,7 @@ Press `?` for all keys. The main ones:
 | --- | --- |
 | `q` | Quit |
 | `1` `2` `b` | Changes, History, show or hide the sidebar |
-| `3` | Compare: the files of `inloop -r`, and back to that comparison. With `inloop review`: the open pull request, and again for the list |
+| `3` | Compare: the files of `inloop -r` or `inloop diff`, and back to that comparison. With `inloop review`: the open pull request, and again for the list |
 | `n` `p`, `]` `[` | Next and previous change, next and previous file |
 | `f` | Changed lines or full files |
 | `v` | Switch a Markdown file from its page to its diff, and back. A pull request's description as a page, or its original text |

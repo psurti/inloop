@@ -147,6 +147,9 @@ func (a *App) openFile() {
 		if f.read { // its full path is known
 			return "", nil
 		}
+		if a.repo.Paired() && abs == "" {
+			return "", errors.New("there is no new version of it")
+		}
 		return a.repo.Top, nil
 	}
 	run := a.background

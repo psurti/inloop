@@ -174,5 +174,5 @@ the terminal to copy, which some terminals ignore, and tmux too unless `set-clip
 
 ## Documents
 
-Briefs, specs, decision records and reviews are in a separate repository, `zm-docs`,
+Briefs, specs, decision records and reviews are in a separate repository, `inloop.docs`,
 normally in the folder beside this one. Do not add them here.

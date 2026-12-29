@@ -86,7 +86,7 @@ Keep these boundaries. In particular:
 ## Documents
 
 Briefs, specs, decision records, reviews and guides belong in the separate repository
-`../zm-docs`, never here. Its README says where each goes. Read the relevant spec in
+`../inloop.docs`, never here. Its README says where each goes. Read the relevant spec in
 `openspec/specs/` and decisions in `adrs/` before changing how a feature works, and run
 `openspec` from that folder.
 
@@ -95,5 +95,6 @@ Briefs, specs, decision records, reviews and guides belong in the separate repos
 - Commit only when the user asks. The subject is a short imperative sentence without a
   prefix or full stop, such as "Move a cursor along the current line". The body says in
   plain words what changed for the user and why.
-- Push only when the user asks. `inloop` goes only to `psurti/inloop` on GitHub. `zm-docs` stays local.
+- Push only when the user asks. `inloop` goes only to `psurti/inloop` on GitHub. `inloop.docs` goes only to
+  the private repository `psurti/inloop.docs`.
 - Push a version tag or run the Release workflow only when the user asks. Both publish a release.

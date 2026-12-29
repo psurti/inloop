@@ -1,4 +1,4 @@
-# Checks zm on macOS and Linux, builds it for both, and publishes a GitHub release.
+# Checks inloop on macOS and Linux, builds it for both, and publishes a GitHub release.
 #
 # Start it in one of two ways:
 #   - push a tag such as v1.2.3
@@ -104,14 +104,14 @@ jobs:
             git tag "$TAG"
           fi
           make dist
-          for f in dist/*/zm; do
+          for f in dist/*/inloop; do
             built=$(go version -m "$f" | awk '$1 == "mod" { print $3 }')
             if [[ $built != "$TAG" ]]; then
               echo "::error::$f has the version '$built' instead of '$TAG'"
               exit 1
             fi
           done
-          dist/linux-x86_64/zm --version
+          dist/linux-x86_64/inloop --version
 
       - name: Publish
         if: github.event_name == 'push' || inputs.publish

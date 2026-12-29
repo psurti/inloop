@@ -1,4 +1,4 @@
-//go:build zmdebug
+//go:build inloopdebug
 
 package term
 
@@ -10,11 +10,11 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 
-	"zm/internal/view"
+	"github.com/psurti/inloop/internal/view"
 )
 
 // debug writes each frame as text, and how long each key took, for the tests
-// that run zm in a simulated terminal.
+// that run inloop in a simulated terminal.
 type debug struct {
 	n     int
 	waits []time.Time
@@ -37,7 +37,7 @@ func (h *handler) drawn(f *view.Frame) {
 	now := time.Now()
 	d := &h.debug
 	d.n++
-	if p := os.Getenv("ZM_TIMES"); p != "" {
+	if p := os.Getenv("INLOOP_TIMES"); p != "" {
 		if d.times == nil {
 			d.times, _ = os.Create(p)
 		}
@@ -46,7 +46,7 @@ func (h *handler) drawn(f *view.Frame) {
 		}
 	}
 	d.waits = d.waits[:0]
-	if p := os.Getenv("ZM_DUMP"); p != "" {
+	if p := os.Getenv("INLOOP_DUMP"); p != "" {
 		var pic strings.Builder
 		for _, r := range rects(f) {
 			fmt.Fprintf(&pic, "%d %d %d %d %d %d %d\n", h.s.pics.sent[r.pic], r.px, r.py, r.w, r.h, r.x, r.y)

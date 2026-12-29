@@ -10,15 +10,15 @@ import (
 	"time"
 	"unicode"
 
-	"zm/internal/doc"
-	"zm/internal/git"
-	"zm/internal/github"
+	"github.com/psurti/inloop/internal/doc"
+	"github.com/psurti/inloop/internal/git"
+	"github.com/psurti/inloop/internal/github"
 )
 
-// reviewing is the state of zm review: the list of pull requests, and what is
+// reviewing is the state of inloop review: the list of pull requests, and what is
 // on its way. The open one is kept as the comparison, in comparing.
 type reviewing struct {
-	hub       *github.Client // nil unless zm was started with review
+	hub       *github.Client // nil unless inloop was started with review
 	pulls     []github.Pull
 	waits     map[int]bool // those that wait for the user's review
 	more      bool         // there are more than the list holds
@@ -42,7 +42,7 @@ type reviewing struct {
 	out     *outbox      // the list of comments to send, or nil
 	sending bool         // the user has confirmed it
 	writing bool         // the editor for a comment is open, or about to be
-	strays  map[int]bool // pull requests outside the list whose drafts zm has mentioned
+	strays  map[int]bool // pull requests outside the list whose drafts inloop has mentioned
 	stop    func()       // ends the fetch for the one that is being opened
 	online  atomic.Int32 // tasks that use the network
 }
@@ -100,7 +100,7 @@ func (a *App) newAsk() int {
 	return a.asked
 }
 
-const noClone = "Without a clone of the project, zm shows only its pull requests"
+const noClone = "Without a clone of the project, inloop shows only its pull requests"
 
 func (a *App) startReview() {
 	a.started = true

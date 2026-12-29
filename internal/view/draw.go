@@ -8,9 +8,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"zm/internal/colour"
-	"zm/internal/doc"
-	"zm/internal/resolve"
+	"github.com/psurti/inloop/internal/colour"
+	"github.com/psurti/inloop/internal/doc"
+	"github.com/psurti/inloop/internal/resolve"
 )
 
 var (
@@ -840,7 +840,7 @@ func (a *App) helpLines() []help {
 	if a.reading() {
 		return a.readingHelp(move)
 	}
-	third := "the comparison of zm -r"
+	third := "the comparison of inloop -r"
 	if a.hub != nil {
 		third = "the open pull request, or the list"
 	}

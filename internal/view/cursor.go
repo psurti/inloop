@@ -4,7 +4,7 @@ import (
 	"slices"
 	"strings"
 
-	"zm/internal/doc"
+	"github.com/psurti/inloop/internal/doc"
 )
 
 // The cursor is a column of the current screen row. The character below it is

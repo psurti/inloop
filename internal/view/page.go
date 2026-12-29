@@ -8,9 +8,9 @@ import (
 	"sync"
 	"unicode/utf8"
 
-	"zm/internal/colour"
-	"zm/internal/doc"
-	"zm/internal/page"
+	"github.com/psurti/inloop/internal/colour"
+	"github.com/psurti/inloop/internal/doc"
+	"github.com/psurti/inloop/internal/page"
 )
 
 // markdown is what the view knows about a file as a page. What the pointers

@@ -12,11 +12,11 @@ import (
 )
 
 // Writing is a file for the user's editor. Each editor gets its own. A record
-// beside it says what the text is about, so that it is found again if zm did
+// beside it says what the text is about, so that it is found again if inloop did
 // not take it in.
 type Writing struct {
 	Path  string
-	Draft Draft // with the text that zm knows already
+	Draft Draft // with the text that inloop knows already
 	lock  *os.File
 }
 
@@ -80,7 +80,7 @@ func (s *Store) Open(d Draft, same func(*Draft) bool) (*Writing, error) {
 	return w, nil
 }
 
-// writings gives the files that no zm waits for. The caller closes them.
+// writings gives the files that no inloop waits for. The caller closes them.
 func (s *Store) writings() (ws []*Writing) {
 	es, _ := os.ReadDir(filepath.Join(s.Dir, writing))
 	for _, e := range es {
@@ -101,7 +101,7 @@ func (s *Store) writings() (ws []*Writing) {
 	return ws
 }
 
-// Left gives what the user wrote and zm did not take in.
+// Left gives what the user wrote and inloop did not take in.
 func (s *Store) Left() (ws []*Writing) {
 	for _, w := range s.writings() {
 		if text, err := Written(w.Path); err == nil && text != "" && text != w.Draft.Text {
@@ -112,7 +112,7 @@ func (s *Store) Left() (ws []*Writing) {
 	return ws
 }
 
-// Keep notes what zm has taken in from a file that stays.
+// Keep notes what inloop has taken in from a file that stays.
 func (s *Store) Keep(w *Writing) error {
 	b, err := json.Marshal(aboutWriting{w.Draft.ID, w.Draft})
 	if err != nil {
@@ -129,7 +129,7 @@ func (s *Store) Forget(w *Writing) {
 	w.Close()
 }
 
-// Unchanged is true if a draft is stored as it was read. Another zm can have
+// Unchanged is true if a draft is stored as it was read. Another inloop can have
 // changed its text or its lines, dropped it or sent it since.
 func (s *Store) Unchanged(d *Draft) (bool, error) {
 	ds, err := s.List()
@@ -146,7 +146,7 @@ func (d *Draft) Same(o *Draft) bool {
 	return d.ID == o.ID && d.Text == o.Text && d.Time.Equal(o.Time)
 }
 
-// hold keeps every other zm from giving the file to an editor.
+// hold keeps every other inloop from giving the file to an editor.
 func (w *Writing) hold() bool {
 	f, err := os.OpenFile(filepath.Join(filepath.Dir(w.Path), "lock"), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {

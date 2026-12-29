@@ -8,8 +8,8 @@ import (
 	"slices"
 	"strings"
 
-	"zm/internal/page"
-	"zm/internal/view"
+	"github.com/psurti/inloop/internal/page"
+	"github.com/psurti/inloop/internal/view"
 )
 
 // Pictures use the Kitty graphics commands, which iTerm2 understands. The
@@ -158,7 +158,7 @@ func (s *screen) cell() (c page.Cell) {
 }
 
 // canPictures is true in an iTerm2 that knows the commands, with colour, and
-// with nothing between it and zm.
+// with nothing between it and inloop.
 func canPictures() bool {
 	var major, minor int
 	fmt.Sscanf(os.Getenv("TERM_PROGRAM_VERSION"), "%d.%d", &major, &minor)

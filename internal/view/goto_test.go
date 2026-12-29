@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"zm/internal/doc"
-	"zm/internal/testrepo"
+	"github.com/psurti/inloop/internal/doc"
+	"github.com/psurti/inloop/internal/testrepo"
 )
 
 // to types a place after ":".
@@ -283,7 +283,7 @@ func TestArrivalsWaitForTheLine(t *testing.T) {
 		d.goTo("unstaged change")
 		d.Key(":")
 		d.Start()
-		wait(d, "zm has unsaved decisions for a.go")
+		wait(d, "inloop has unsaved decisions for a.go")
 	})
 	t.Run("comparison", func(t *testing.T) {
 		g := testrepo.New(t)

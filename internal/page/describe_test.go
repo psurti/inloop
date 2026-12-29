@@ -250,7 +250,7 @@ func TestDescribe(t *testing.T) {
 }
 
 // truth gives the words of a description as a browser would show them, with
-// the signs that zm adds.
+// the signs that inloop adds.
 func truth(t *testing.T, src string) []string {
 	var b bytes.Buffer
 	md := goldmark.New(goldmark.WithExtensions(extension.GFM), goldmark.WithRendererOptions(markup.WithUnsafe(), markup.WithHardWraps()))
@@ -389,7 +389,7 @@ func TestDescribeKeepsWords(t *testing.T) {
 		src := b.String()
 		sound(t, src)
 		if slices.ContainsFunc(Describe([]byte(src)).Parts, func(p Part) bool { return p.Kind == Source && p.Table > 0 }) {
-			continue // more cells than the table has columns: a browser leaves them out, and zm does not
+			continue // more cells than the table has columns: a browser leaves them out, and inloop does not
 		}
 		if got, want := words(rowsText(Describe([]byte(src)), 1<<20)), truth(t, src); !slices.Equal(got, want) {
 			t.Fatalf("seed %d: %q\n%s\nshows %q\nnot   %q", seed, src, outline(Describe([]byte(src))), got, want)
@@ -400,7 +400,7 @@ func TestDescribeKeepsWords(t *testing.T) {
 	}
 }
 
-// Footnotes and <pre> mean something else to a browser than to zm, so here each
+// Footnotes and <pre> mean something else to a browser than to inloop, so here each
 // word must only be there as often as it was typed.
 func TestDescribeKeepsNotesAndCode(t *testing.T) {
 	marks := []string{"\n", "\n\n", "\n\n", "\n\n- ", "\n\n> ", "\n\n    ", "\n> ", "\n  ", "[^1]", "[^2]", "\n\n[^1]: ", "\n\n[^2]: ", "\n\n[^3]: ", "\n\n    - ", "\n\n    > ", "\n\n    ```\n    ", "\n```\n", "\n> [!NOTE]\n> ",

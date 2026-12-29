@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"zm/internal/doc"
-	"zm/internal/testrepo"
+	"github.com/psurti/inloop/internal/doc"
+	"github.com/psurti/inloop/internal/testrepo"
 )
 
 func open(t testing.TB, dir string) *Repo {
@@ -199,7 +199,7 @@ func TestProgramsInSettingsDoNotRun(t *testing.T) {
 	}
 }
 
-// Settings that change the look of git's output must not confuse zm.
+// Settings that change the look of git's output must not confuse inloop.
 func TestOddSettings(t *testing.T) {
 	g := testrepo.New(t)
 	g.Write("b", "one\n\ntwo\n")
@@ -376,7 +376,7 @@ func TestCommits(t *testing.T) {
 }
 
 // Both sides rebuilt from every diff must equal the files git has stored, and
-// the counts must equal git's. ZM_REPOS adds more repositories to compare.
+// the counts must equal git's. INLOOP_REPOS adds more repositories to compare.
 func TestAgreesWithGit(t *testing.T) {
 	g := testrepo.New(t)
 	g.Write("typ", "text\n")
@@ -390,7 +390,7 @@ func TestAgreesWithGit(t *testing.T) {
 	g.Git("mv", "l", "moved")
 	g.Write("moved", "one\ntwo\n\nthree\nfour\n")
 	g.Commit("3")
-	dirs := append([]string{g.Dir}, filepath.SplitList(os.Getenv("ZM_REPOS"))...)
+	dirs := append([]string{g.Dir}, filepath.SplitList(os.Getenv("INLOOP_REPOS"))...)
 	files, commits := 0, 0
 	for _, d := range dirs {
 		r := open(t, d)

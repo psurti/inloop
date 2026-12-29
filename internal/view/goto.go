@@ -5,7 +5,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"zm/internal/doc"
+	"github.com/psurti/inloop/internal/doc"
 )
 
 // lineInput asks for a line to go to.

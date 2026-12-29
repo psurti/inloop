@@ -10,12 +10,12 @@ import (
 	"testing"
 	"time"
 
-	"zm/internal/git"
-	"zm/internal/github"
-	"zm/internal/testrepo"
+	"github.com/psurti/inloop/internal/git"
+	"github.com/psurti/inloop/internal/github"
+	"github.com/psurti/inloop/internal/testrepo"
 )
 
-// beginAddress starts zm as with review and an address, outside any clone. The
+// beginAddress starts inloop as with review and an address, outside any clone. The
 // second result is the folder for hidden copies.
 func beginAddress(t testing.TB, h *testrepo.Hub, first, w, height int) (*driver, string) {
 	t.Helper()
@@ -40,7 +40,7 @@ func byAddress(t testing.TB, h *testrepo.Hub, first, w, height int) (*driver, st
 	return d, below
 }
 
-// quits closes zm, which must leave nothing behind.
+// quits closes inloop, which must leave nothing behind.
 func (d *driver) quits(below string) {
 	d.t.Helper()
 	if notes := d.Close(); len(notes) != 0 {
@@ -352,7 +352,7 @@ func TestAddressKeepsWork(t *testing.T) {
 	}
 }
 
-// zm names the folder that is really there.
+// inloop names the folder that is really there.
 func TestAddressCannotBeRemoved(t *testing.T) {
 	h, _, _ := pulls(t)
 	d, below := byAddress(t, h, 0, 170, 40)

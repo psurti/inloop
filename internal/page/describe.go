@@ -874,7 +874,7 @@ func (r *reader) sign(st Style) {
 	}
 }
 
-// apart keeps the word that zm puts before an image from touching other text.
+// apart keeps the word that inloop puts before an image from touching other text.
 func (w *writer) apart() {
 	if s := w.b.String(); s != "" && !strings.ContainsAny(s[len(s)-1:], " \n([") {
 		w.add(" ", -1, 0)

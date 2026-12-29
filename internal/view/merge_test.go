@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"zm/internal/merge"
-	"zm/internal/testrepo"
+	"github.com/psurti/inloop/internal/merge"
+	"github.com/psurti/inloop/internal/testrepo"
 )
 
 func body(name, n string, more ...string) string {
@@ -166,8 +166,8 @@ func TestCrash(t *testing.T) {
 	was := read(t, g, "a.go")
 	d := start(t, g.Dir, 120, 40)
 	d.press("R", ",", "n", ".")
-	d = start(t, g.Dir, 120, 40) // zm was killed, and starts again
-	d.has("zm has unsaved decisions for a.go")
+	d = start(t, g.Dir, 120, 40) // inloop was killed, and starts again
+	d.has("inloop has unsaved decisions for a.go")
 	d.press("esc")
 	d.press("R")
 	d.has("Enter restores them")
@@ -264,7 +264,7 @@ func TestOutside(t *testing.T) {
 	g := conflict(t)
 	d := start(t, g.Dir, 120, 40)
 	d.press("R", "r")
-	d.has("Nothing changed outside zm")
+	d.has("Nothing changed outside inloop")
 	d.press(",", "n", ",")
 	g.Write("a.go", "another program\n")
 	d.press("r")

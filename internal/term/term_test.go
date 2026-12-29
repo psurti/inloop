@@ -7,8 +7,8 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 
-	"zm/internal/page"
-	"zm/internal/view"
+	"github.com/psurti/inloop/internal/page"
+	"github.com/psurti/inloop/internal/view"
 )
 
 // noTty remembers what is written.

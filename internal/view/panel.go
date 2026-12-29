@@ -5,12 +5,12 @@ import (
 	"slices"
 	"strings"
 
-	"zm/internal/doc"
-	"zm/internal/git"
+	"github.com/psurti/inloop/internal/doc"
+	"github.com/psurti/inloop/internal/git"
 )
 
 // panel shows the message of the commit that last changed the current line, or
-// that zm waits for it. Whatever else B can say is a message. With talk, it
+// that inloop waits for it. Whatever else B can say is a message. With talk, it
 // shows the comments on the line instead.
 type panel struct {
 	talk  *talkPanel

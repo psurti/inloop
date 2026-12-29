@@ -1,6 +1,6 @@
 # Instructions for agents
 
-zm is a terminal viewer for git diffs, merge conflicts, GitHub pull requests and single
+inloop is a terminal viewer for git diffs, merge conflicts, GitHub pull requests and single
 files, written in Go for macOS and Linux. `README.md` describes what it does and its keys.
 
 ## Worktrees are mandatory for features and fixes
@@ -18,7 +18,7 @@ Before the first edit, see where you are:
 If you are already in a worktree made for this feature or fix, use it. Otherwise make one beside
 the main folder, and do all the work there:
 
-    git worktree add -b short-name ../zm.short-name main
+    git worktree add -b short-name ../inloop.short-name main
 
 - One feature or fix for each worktree. Do not use another session's worktree.
 - If the main folder has changes that you did not make, leave them alone. Do not stash,
@@ -31,7 +31,7 @@ checks again, then fast-forward from the main folder:
 
     git rebase main                        # in the worktree
     git merge --ff-only short-name         # in the main folder, with main checked out
-    git worktree remove ../zm.short-name
+    git worktree remove ../inloop.short-name
     git branch -d short-name
 
 If git refuses to remove the worktree or the branch, it holds unsaved work. Tell the user
@@ -39,7 +39,7 @@ instead of forcing it.
 
 ## Commands
 
-    make                          # compile ./zm
+    make                          # compile ./inloop
     make fmt                      # format
     make test                     # all tests, with the speed checks
     make check                    # formatting, modules, vet, race tests, govulncheck, build
@@ -70,11 +70,11 @@ keys or pages, also run `make screens`. Report what failed or was skipped.
 | `internal/term` | The terminal: drawing, keys, mouse, clipboard, editor |
 | `internal/testrepo` | Throwaway repositories for tests |
 | `test/all` | Runs all tests for `make test` and `make race`, those of `internal/view` and `internal/git` in several processes. It lists the tests that measure time, which must run alone |
-| `test/terminal` | Python tests in a simulated terminal, using the `zmdebug` build |
+| `test/terminal` | Python tests in a simulated terminal, using the `inloopdebug` build |
 
 Keep these boundaries. In particular:
 
-- Only resolving conflicts may change the user's files. zm never commits, continues or
+- Only resolving conflicts may change the user's files. inloop never commits, continues or
   aborts. To GitHub it sends only comments that the user wrote and confirmed in the list of `S`.
 - Never test sending on a real pull request. `internal/testrepo` has a stand-in that takes reviews.
 - Text from repositories, commands and GitHub can hold control characters. Print it
@@ -95,5 +95,5 @@ Briefs, specs, decision records, reviews and guides belong in the separate repos
 - Commit only when the user asks. The subject is a short imperative sentence without a
   prefix or full stop, such as "Move a cursor along the current line". The body says in
   plain words what changed for the user and why.
-- Push only when the user asks. `zm` goes only to `psurti/zm` on GitHub. `zm-docs` stays local.
+- Push only when the user asks. `inloop` goes only to `psurti/inloop` on GitHub. `zm-docs` stays local.
 - Push a version tag or run the Release workflow only when the user asks. Both publish a release.

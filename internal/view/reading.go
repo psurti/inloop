@@ -5,10 +5,10 @@ import (
 	"path/filepath"
 	"slices"
 
-	"zm/internal/doc"
-	"zm/internal/files"
-	"zm/internal/git"
-	"zm/internal/lsp"
+	"github.com/psurti/inloop/internal/doc"
+	"github.com/psurti/inloop/internal/files"
+	"github.com/psurti/inloop/internal/git"
+	"github.com/psurti/inloop/internal/lsp"
 )
 
 // Reading shows files by their path, without a repository: a.repo is nil. The
@@ -18,13 +18,13 @@ const tabFiles = 0
 
 const (
 	notCompared = "This file is not compared with anything"
-	noRepo      = "Changes and commits are shown by zm without a path"
+	noRepo      = "Changes and commits are shown by inloop without a path"
 	chooseFile  = "Choose a file, and press Enter"
 )
 
 // shelf is the folder in the sidebar.
 type shelf struct {
-	dir     string // "" until it is needed: macOS can ask before it lets zm read a folder
+	dir     string // "" until it is needed: macOS can ask before it lets inloop read a folder
 	keep    string // the hidden folder that the reader came from
 	entries []entryOf
 	rows    []item // file is an index into entries
@@ -351,7 +351,7 @@ func (a *App) shelfKey(k string) bool {
 	return true
 }
 
-// editPath opens a file of the list in the editor. What zm shows stays.
+// editPath opens a file of the list in the editor. What inloop shows stays.
 func (a *App) editPath(path string) {
 	a.background(func() {
 		_, err := files.Describe(path)

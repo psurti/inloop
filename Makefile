@@ -20,24 +20,24 @@ DIST := macos-arm64 macos-x86_64 linux-aarch64 linux-x86_64
 help: ## List the targets
 	@awk -F ':.*## ' '/^[a-z-]+:.*## / { printf "  %-12s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
 
-build: ## Compile ./zm (the default)
-	$(GO) build -o zm .
+build: ## Compile ./inloop (the default)
+	$(GO) build -o inloop .
 
-prod: ## Compile a smaller ./zm for everyday use, without debugging data
-	$(GO) build $(PROD_FLAGS) -o zm .
+prod: ## Compile a smaller ./inloop for everyday use, without debugging data
+	$(GO) build $(PROD_FLAGS) -o inloop .
 
-dist: ## Compile zm for macOS and Linux into dist/, as in a release
-	CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 $(GO) build $(PROD_FLAGS) -o dist/macos-arm64/zm .
-	CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 $(GO) build $(PROD_FLAGS) -o dist/macos-x86_64/zm .
-	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 $(GO) build $(PROD_FLAGS) -o dist/linux-aarch64/zm .
-	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 $(GO) build $(PROD_FLAGS) -o dist/linux-x86_64/zm .
-	cd dist && for n in $(DIST); do COPYFILE_DISABLE=1 tar -czf zm-$$n.tar.gz -C $$n zm || exit 1; done
-	cd dist && shasum -a 256 $(DIST:%=zm-%.tar.gz) > checksums.txt
+dist: ## Compile inloop for macOS and Linux into dist/, as in a release
+	CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 $(GO) build $(PROD_FLAGS) -o dist/macos-arm64/inloop .
+	CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 $(GO) build $(PROD_FLAGS) -o dist/macos-x86_64/inloop .
+	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 $(GO) build $(PROD_FLAGS) -o dist/linux-aarch64/inloop .
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 $(GO) build $(PROD_FLAGS) -o dist/linux-x86_64/inloop .
+	cd dist && for n in $(DIST); do COPYFILE_DISABLE=1 tar -czf inloop-$$n.tar.gz -C $$n inloop || exit 1; done
+	cd dist && shasum -a 256 $(DIST:%=inloop-%.tar.gz) > checksums.txt
 
-run: build ## Compile and open zm on REPO (default: this one)
-	cd "$(REPO)" && "$(CURDIR)/zm"
+run: build ## Compile and open inloop on REPO (default: this one)
+	cd "$(REPO)" && "$(CURDIR)/inloop"
 
-install: ## Install the smaller zm where go install puts programs
+install: ## Install the smaller inloop where go install puts programs
 	$(GO) install $(PROD_FLAGS) .
 
 fmt: ## Format the Go code
@@ -56,7 +56,7 @@ tidy-check: ## Fail if go.mod or go.sum is out of date, or a module was altered
 
 vet: ## Look for likely mistakes, in the normal and debug builds
 	$(GO) vet ./...
-	$(GO) vet -tags zmdebug ./...
+	$(GO) vet -tags inloopdebug ./...
 
 test: ## Run the tests, with the speed checks that race leaves out
 	$(GO) run ./test/all
@@ -64,8 +64,8 @@ test: ## Run the tests, with the speed checks that race leaves out
 race: ## Run the tests with the race detector, some of them shortened
 	$(GO) run ./test/all -race
 
-screens: ## Compare zm's screens on REPO in a simulated terminal
-	$(GO) build -tags zmdebug -o zm-debug .
+screens: ## Compare inloop's screens on REPO in a simulated terminal
+	$(GO) build -tags inloopdebug -o inloop-debug .
 	$(PYTHON) test/terminal/screens.py "$(REPO)"
 	$(PYTHON) test/terminal/pictures.py
 	$(PYTHON) test/terminal/conflicts.py

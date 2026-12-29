@@ -9,17 +9,17 @@ import (
 	"time"
 	"unicode"
 
-	"zm/internal/doc"
-	"zm/internal/github"
+	"github.com/psurti/inloop/internal/doc"
+	"github.com/psurti/inloop/internal/github"
 )
 
 // checks is what is known about the checks of a pull request. They belong to
-// the commit that zm shows.
+// the commit that inloop shows.
 type checks struct {
-	read bool // there is an answer. It stays while zm asks again
+	read bool // there is an answer. It stays while inloop asks again
 	err  string
 	list []github.Check // those that need attention first
-	more bool           // there are more than zm reads
+	more bool           // there are more than inloop reads
 	at   time.Time      // of the answer
 	// What the text at the top has now.
 	rows  int
@@ -106,7 +106,7 @@ func (k *checks) text() string {
 	}
 	var b strings.Builder
 	b.WriteString(checksRow + strings.Join(s, ", "))
-	if n[github.Unapproved]+n[github.Unfinished] > 0 { // zm does not ask again by itself
+	if n[github.Unapproved]+n[github.Unfinished] > 0 { // inloop does not ask again by itself
 		b.WriteString(" at " + k.at.Format("15:04"))
 	}
 	if k.more {
@@ -138,7 +138,7 @@ func (d *document) checksAt() (row, from int) {
 }
 
 // sayChecks writes the result into the text at the top. The rows below can
-// move, and every place that zm remembers there moves with them.
+// move, and every place that inloop remembers there moves with them.
 func (a *App) sayChecks(d *document) {
 	k, m := d.checks, d.files[0]
 	row, from := d.checksAt()

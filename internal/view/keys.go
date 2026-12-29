@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"zm/internal/colour"
+	"github.com/psurti/inloop/internal/colour"
 )
 
 const escWait = 2 * time.Second

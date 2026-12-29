@@ -655,7 +655,7 @@ type writer struct {
 	next int32 // the source position that would continue the last span
 }
 
-// stand writes text of zm's own that stands for the source at a position.
+// stand writes text of inloop's own that stands for the source at a position.
 func (w *writer) stand(s string, pos int, st Style) {
 	w.next = -1
 	n := w.b.Len()

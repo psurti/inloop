@@ -3,11 +3,11 @@ package view
 import (
 	"slices"
 
-	"zm/internal/doc"
-	"zm/internal/git"
+	"github.com/psurti/inloop/internal/doc"
+	"github.com/psurti/inloop/internal/git"
 )
 
-// comparing is the comparison that zm was started with, if there is one. It
+// comparing is the comparison that inloop was started with, if there is one. It
 // keeps its text when another document opens, so that 3 can return to a line.
 type comparing struct {
 	cmp      *git.Comparison
@@ -35,7 +35,7 @@ func compareDoc(c *git.Comparison) *document {
 	return d
 }
 
-// startCompare reads the comparison that zm was started with.
+// startCompare reads the comparison that inloop was started with.
 func (a *App) startCompare() {
 	a.newAsk()
 	a.cmpAsked, a.opening = a.asked, true
@@ -77,7 +77,7 @@ func (a *App) showCompare() {
 // backToCompare returns to the comparison, at the line where the reader was.
 func (a *App) backToCompare() {
 	if a.cmp == nil {
-		a.msg = "There is no comparison. zm -r REVISION starts with one"
+		a.msg = "There is no comparison. inloop -r REVISION starts with one"
 		return
 	}
 	a.tab = tabCompare

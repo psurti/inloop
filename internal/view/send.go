@@ -7,9 +7,9 @@ import (
 	"strconv"
 	"strings"
 
-	"zm/internal/draft"
-	"zm/internal/git"
-	"zm/internal/github"
+	"github.com/psurti/inloop/internal/draft"
+	"github.com/psurti/inloop/internal/git"
+	"github.com/psurti/inloop/internal/github"
 )
 
 // outbox is the list of all drafts of the open pull request. Only y sends
@@ -55,7 +55,7 @@ func stale(p *github.Pull, at github.Standing) string {
 
 const wasSent = "GitHub has the comments that were sent before, so they are not in the list any more"
 
-const isSending = "zm is sending your comments. Wait until that is done"
+const isSending = "inloop is sending your comments. Wait until that is done"
 
 // openList gives the open list. A list for another document closes: its lines
 // are not those on the screen.
@@ -161,7 +161,7 @@ func (l *outbox) going() (n int) {
 }
 
 // ready finds out what must be known before sending. First comes a review
-// that an earlier zm has started and not finished.
+// that an earlier inloop has started and not finished.
 func (a *App) ready(l *outbox) {
 	p, support := *l.doc.pull, a.hooks.Support
 	var ids []int
@@ -219,9 +219,9 @@ func (a *App) ready(l *outbox) {
 			case err != nil:
 				l.why = "They cannot be sent now: " + err.Error()
 			case at.Pending:
-				l.why = "You have an unfinished review of this pull request on GitHub. Finish or discard it there first. zm leaves it alone"
+				l.why = "You have an unfinished review of this pull request on GitHub. Finish or discard it there first. inloop leaves it alone"
 			case stale(&p, at) != "" && l.doc.talk.closed != "": // r does not load it
-				l.why = stale(&p, at) + ", and it has been " + l.doc.talk.closed + ", so zm cannot send them. C shows each at its place, and Y copies it"
+				l.why = stale(&p, at) + ", and it has been " + l.doc.talk.closed + ", so inloop cannot send them. C shows each at its place, and Y copies it"
 			case stale(&p, at) != "":
 				l.why = stale(&p, at) + ". Go back and press r. Your comments move with their lines, and then you can send them"
 			case l.going() == 0:
@@ -324,7 +324,7 @@ func (a *App) send(p github.Pull, s *draft.Store, support string, at github.Stan
 	if r, err := s.Begun(); r != nil || err != nil {
 		return false, errors.New("Nothing is sent, because an earlier attempt has not ended. Press S again")
 	}
-	for i := range out { // another zm can have sent or changed them since the user confirmed
+	for i := range out { // another inloop can have sent or changed them since the user confirmed
 		if same, err := s.Unchanged(&out[i].d); err != nil || !same {
 			return false, errors.New("Nothing is sent, because your comments have changed meanwhile. Press S for the new list")
 		}

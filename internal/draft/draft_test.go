@@ -35,7 +35,7 @@ func TestStore(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	other, _ := New(dir, address) // as another zm sees it
+	other, _ := New(dir, address) // as another inloop sees it
 	ds, err := other.List()
 	if err != nil || len(ds) != 2 || !reflect.DeepEqual(ds[0].Blocks, a.Blocks) || ds[1].Text != "second" || ds[0].ID != a.ID {
 		t.Fatalf("%+v %v", ds, err)

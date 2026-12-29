@@ -1,11 +1,11 @@
-//go:build !zmdebug
+//go:build !inloopdebug
 
 package term
 
 import (
 	"github.com/gdamore/tcell/v3"
 
-	"zm/internal/view"
+	"github.com/psurti/inloop/internal/view"
 )
 
 // debug does nothing in the real program. See debug_on.go.

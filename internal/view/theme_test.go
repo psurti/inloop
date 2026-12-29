@@ -8,13 +8,13 @@ import (
 	"strings"
 	"testing"
 
-	"zm/internal/colour"
-	"zm/internal/git"
-	"zm/internal/page"
-	"zm/internal/testrepo"
+	"github.com/psurti/inloop/internal/colour"
+	"github.com/psurti/inloop/internal/git"
+	"github.com/psurti/inloop/internal/page"
+	"github.com/psurti/inloop/internal/testrepo"
 )
 
-// These are the colours from before zm had a second theme.
+// These are the colours from before inloop had a second theme.
 func TestOneDarkIsUnchanged(t *testing.T) {
 	for r, want := range [roles]shade{
 		bgMain:      {0x282c33, 236},
@@ -310,7 +310,7 @@ func TestPictureThatCannotBeRedrawn(t *testing.T) {
 		t.Error("the old picture is gone")
 	}
 	if !d.Ready() {
-		t.Error("zm still waits for a picture")
+		t.Error("inloop still waits for a picture")
 	}
 }
 
@@ -376,7 +376,7 @@ func TestStartingWithTheSavedTheme(t *testing.T) {
 	d.Start()
 	d.settle()
 	if d.Frame().Theme != OneLight || saved != nil {
-		t.Errorf("zm starts with %s, and saved %v", d.Frame().Theme.Name, saved)
+		t.Errorf("inloop starts with %s, and saved %v", d.Frame().Theme.Name, saved)
 	}
 	d.press("T").has("Theme: Reader Light")
 	if d.Frame().Theme != ReaderLight || len(saved) != 1 || saved[0] != ReaderLight {

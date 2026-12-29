@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"zm/internal/testrepo"
+	"github.com/psurti/inloop/internal/testrepo"
 )
 
 // told has a line whose commit has a message with this body.

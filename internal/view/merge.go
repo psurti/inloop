@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"zm/internal/colour"
-	"zm/internal/doc"
-	"zm/internal/merge"
-	"zm/internal/resolve"
+	"github.com/psurti/inloop/internal/colour"
+	"github.com/psurti/inloop/internal/doc"
+	"github.com/psurti/inloop/internal/merge"
+	"github.com/psurti/inloop/internal/resolve"
 )
 
 // The conflict screen shows one conflicted file: the left side, the result and
@@ -87,7 +87,7 @@ func (a *App) resolveCurrent() {
 func (a *App) resolveFile(path, note string) {
 	st := a.store()
 	if st == nil {
-		a.msg = "zm found no folder for its backups, so it cannot resolve conflicts"
+		a.msg = "inloop found no folder for its backups, so it cannot resolve conflicts"
 		return
 	}
 	if a.busy != "" {
@@ -174,7 +174,7 @@ func (a *App) offerDrafts(ds []*resolve.Draft) {
 		a.askStale(d, nil)
 		return
 	}
-	a.ask = &prompt{text: "zm has unsaved decisions for " + d.Path + ". Enter opens them, Esc leaves them for later", yes: func() { a.resolveFile(d.Path, "") }}
+	a.ask = &prompt{text: "inloop has unsaved decisions for " + d.Path + ". Enter opens them, Esc leaves them for later", yes: func() { a.resolveFile(d.Path, "") }}
 }
 
 func tilde(p string) string {
@@ -184,7 +184,7 @@ func tilde(p string) string {
 	return p
 }
 
-// conflicted lists the paths that still have conflicts, as far as zm knows.
+// conflicted lists the paths that still have conflicts, as far as inloop knows.
 func (a *App) conflicted() (ps []string) {
 	for _, f := range a.changes.files {
 		if f.Group == doc.Conflicted {
@@ -283,7 +283,7 @@ func (a *App) finish() {
 	m := a.mg
 	switch {
 	case m.f.Kind == resolve.Shell:
-		a.msg = "zm cannot resolve this conflict. Use the shell"
+		a.msg = "inloop cannot resolve this conflict. Use the shell"
 		return
 	case m.f.Kind == resolve.Whole && m.choice < 0:
 		a.msg = "Choose a version first"
@@ -501,7 +501,7 @@ func (a *App) mergeKey(k string) {
 		return
 	case "r":
 		a.run("Checking", m.f.Check, func(err error) {
-			a.msg = "Nothing changed outside zm"
+			a.msg = "Nothing changed outside inloop"
 			if err != nil {
 				a.msg = sentence(err.Error()) + ". Your decisions are kept"
 			}
@@ -572,7 +572,7 @@ func (a *App) mergeKey(k string) {
 		was := s.Parts()
 		a.undo(s.Redo(), "There is nothing to redo", was)
 	case "A":
-		a.ask = &prompt{text: "Start this file again with all of git's conflicts? zm keeps a backup. Enter starts again, Esc stays", yes: func() {
+		a.ask = &prompt{text: "Start this file again with all of git's conflicts? inloop keeps a backup. Enter starts again, Esc stays", yes: func() {
 			if err := m.f.Restart(); err != nil {
 				a.msg = sentence(err.Error())
 				return

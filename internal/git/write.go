@@ -18,7 +18,7 @@ import (
 // Stage, Remove and Fetch are the only functions that change the user's
 // repository. Only the package resolve may call the first two. Fetch adds
 // objects, and touches no branch, tag, setting or file. In a hidden copy, which
-// is zm's own, it also makes references.
+// is inloop's own, it also makes references.
 
 // Stage records the working file, and with it that its conflict is resolved.
 func (r *Repo) Stage(path string) error {

@@ -15,7 +15,7 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	if race { // which makes a slow computer need more than zm's own limit
+	if race { // which makes a slow computer need more than inloop's own limit
 		Limit = 10 * time.Second
 	}
 	Child()
@@ -50,10 +50,10 @@ func render(s string, w int) string {
 }
 
 // TestDocuments checks every Markdown file below a folder, and shows one file:
-// ZM_DOCS=folder ZM_MD=file go test -v -run Documents ./internal/page
+// INLOOP_DOCS=folder INLOOP_MD=file go test -v -run Documents ./internal/page
 func TestDocuments(t *testing.T) {
 	h := NewHelper(context.Background())
-	if f := os.Getenv("ZM_MD"); f != "" {
+	if f := os.Getenv("INLOOP_MD"); f != "" {
 		b, _ := os.ReadFile(f)
 		d, err := h.Read(string(b))
 		if err != nil {
@@ -61,9 +61,9 @@ func TestDocuments(t *testing.T) {
 		}
 		fmt.Println(dump(d, d.Layout(100, func(s string, w int) *Drawing { return h.Draw(Want{Src: s, W: w}) })))
 	}
-	dir := os.Getenv("ZM_DOCS")
+	dir := os.Getenv("INLOOP_DOCS")
 	if dir == "" {
-		t.Skip("ZM_DOCS is not set")
+		t.Skip("INLOOP_DOCS is not set")
 	}
 	files, drawings, reasons := 0, 0, map[string]int{}
 	filepath.WalkDir(dir, func(p string, e os.DirEntry, err error) error {
@@ -264,9 +264,9 @@ func TestDrawings(t *testing.T) {
 
 func TestReasons(t *testing.T) {
 	for s, want := range map[string]string{
-		"wibble\n  a": "zm cannot draw this type of diagram: wibble",
+		"wibble\n  a": "inloop cannot draw this type of diagram: wibble",
 		"%% note\nflowchart LR\n  style A fill:#fff\n  A[Start --> B\n": "This diagram has a mistake: ",
-		"": "zm cannot draw this type of diagram: it has no type",
+		"": "inloop cannot draw this type of diagram: it has no type",
 	} {
 		g := drawDiagram(s, 100)
 		if !strings.HasPrefix(g.Reason, want) || strings.Contains(g.Reason, "line 4") {

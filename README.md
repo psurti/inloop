@@ -1,56 +1,72 @@
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
-# zm
+# inloop
 
-**zm** (“zee mini”) is a fast, focused terminal viewer that makes Git diffs, merge conflicts, pull requests, and source files easier to understand. It combines side-by-side and unified views, Markdown pages, syntax highlighting, code navigation, and staged conflict resolution in one keyboard-driven interface—giving developers a clear, polished alternative to switching between their terminal, editor, and GitHub.
+**Stay `inloop` on AI-written code.**
 
-![Live iTerm2 feature reel for zm: Git diffs, revisions, history, Markdown, Mermaid, standalone files, Go navigation, themes, merge conflicts, and pull requests](assets/zm-demo.gif)
+AI agents can edit six files before you finish a sip of coffee. `inloop` is the fast, focused terminal viewer built for the human half of the cycle. It makes Git diffs, merge conflicts, pull requests, and source files easier to understand. It combines side-by-side and unified views, Markdown pages, syntax highlighting, code navigation, and staged conflict resolution in one keyboard-driven interface, giving developers a clear, polished alternative to switching between their terminal, editor, and GitHub.
 
-Only resolving conflicts changes your files. Opening a pull request adds its commits
-to `.git`, without a branch or tag. Following a name in it, or `o`, also checks out its
-files in a temporary worktree, which zm removes when it ends. zm never commits, continues
-or aborts. To GitHub it sends only comments that you wrote, after you confirm them.
+![Live iTerm2 feature reel for inloop: Git diffs, revisions, history, Markdown, Mermaid, standalone files, Go navigation, themes, merge conflicts, and pull requests](assets/inloop-demo.gif)
+
+**Built to read, not to rewrite.**
+
+- **Safe by default:** Only resolving conflicts changes your files. `inloop` never commits, continues or aborts.
+- **Local until you confirm:** Your review comments stay on your computer, marked `○`, until you confirm the list of them. Then they go to GitHub as one review. `inloop` sends nothing else.
+- **Separate checkout for pull requests:** Opening a pull request adds its commits to `.git`, without a branch or tag. Following a name in it, or `o`, also checks out its files in a temporary worktree, which `inloop` removes when it ends.
+- **Context in one keystroke:** See who last changed a line (`B`). With a [language server](#language-servers), go to the definition of a name (`d`), its callers (`,`) and its usages (`u`).
+
+## Install
+
+    make install         # needs Go 1.27.5 or later; `make` alone compiles ./inloop
+
+Or download a [release](#release). Two short names for `~/.zshrc` or `~/.bashrc`, if you like:
+
+    alias il='inloop'            # your current changes
+    alias ilv='inloop review'    # pull requests on GitHub
+
+`inloop` was called `zm` up to version 0.2.1. When it first starts, it takes over the settings, unsaved conflict
+decisions, backups and unsent comments of `zm`. Before that, save and close the editor windows that
+`zm` opened, and quit `zm`.
 
 ## Use
 
-    make install         # needs Go 1.27.5 or later; `make` alone compiles ./zm
-    cd some/repository && zm
+    cd some/repository && inloop    # or il
 
 To compare commits, branches or tags, name them as for `git diff`:
 
-    zm -r HEAD~2                 # that commit and your files now
-    zm -r HEAD~2^!               # that commit alone
-    zm -r main feature           # two branches; main..feature means the same
-    zm -r main...feature -- src  # what feature changed in src since it left main
+    inloop -r HEAD~2                 # that commit and your files now
+    inloop -r HEAD~2^!               # that commit alone
+    inloop -r main feature           # two branches; main..feature means the same
+    inloop -r main...feature -- src  # what feature changed in src since it left main
 
 To read the open pull requests of a project on GitHub, with [gh](https://cli.github.com)
 installed and logged in:
 
-    zm review                                         # of the current folder's project
-    zm review https://github.com/owner/name           # of any project, without a clone
-    zm review https://github.com/owner/name/pull/7    # and open that one
+    inloop review                                         # of the current folder's project, or ilv
+    inloop review https://github.com/owner/name           # of any project, without a clone
+    inloop review https://github.com/owner/name/pull/7    # and open that one
 
 Descriptions are shown as pages, with their HTML formatted. Enter opens a folded section.
 The text above says whether the tests and other checks pass, and names those that failed. `Y` on
 a name copies the address of its log.
 
-With an address, zm uses the current folder if it is in a clone of that project. Otherwise it
+With an address, inloop uses the current folder if it is in a clone of that project. Otherwise it
 downloads the files of the pull request to a temporary copy, and removes the copy when it
 ends, unless you changed something in it. The first `B` downloads the project's history, which
-can take a while for a large project. There are no changes or history to list then, and zm asks
+can take a while for a large project. There are no changes or history to list then, and inloop asks
 before it starts a language server. Comments that you have not sent stay on this computer, as in a clone.
 
 To read a file as it is now, inside or outside a repository:
 
-    zm notes.md                  # Markdown opens as a page
-    zm ~/notes                   # the files of a folder, and its README
-    zm main.go:120               # at a line, and main.go:120:8 at a column of it too
-    zm ./review                  # a file called review, because zm review shows pull requests
+    inloop notes.md                  # Markdown opens as a page
+    inloop ~/notes                   # the files of a folder, and its README
+    inloop main.go:120               # at a line, and main.go:120:8 at a column of it too
+    inloop ./review                  # a file called review, because inloop review shows pull requests
 
 This shows no changes. `b` lists the files of the folder, `v` switches between the page and
 its text, and `r` reads the file again. Keys for changes and commits say that they do not
 work there. With a line, Markdown opens as text, because a page has no line numbers. If a
-file is really called `main.go:120`, zm opens that one. Following names works as in a diff.
+file is really called `main.go:120`, inloop opens that one. Following names works as in a diff.
 
 Press `?` for all keys. The main ones:
 
@@ -58,7 +74,7 @@ Press `?` for all keys. The main ones:
 | --- | --- |
 | `q` | Quit |
 | `1` `2` `b` | Changes, History, show or hide the sidebar |
-| `3` | Compare: the files of `zm -r`, and back to that comparison. With `zm review`: the open pull request, and again for the list |
+| `3` | Compare: the files of `inloop -r`, and back to that comparison. With `inloop review`: the open pull request, and again for the list |
 | `n` `p`, `]` `[` | Next and previous change, next and previous file |
 | `f` | Changed lines or full files |
 | `v` | Switch a Markdown file from its page to its diff, and back. A pull request's description as a page, or its original text |
@@ -85,12 +101,16 @@ Press `?` for all keys. The main ones:
 | `r` | Refresh |
 | `R` | Resolve the conflicts of the current file |
 
+### Language servers
+
 Following names needs a language server: `gopls` for Go, `vtsls` for TypeScript and
 JavaScript, `basedpyright` for Python, or `rust-analyzer` for Rust. A pull request
-from a fork asks first, because a server may run code from the files it reads. `zm PATH`
+from a fork asks first, because a server may run code from the files it reads. `inloop PATH`
 asks once for each project, except for the repository you are in. The project is the
 repository around the file, or the nearest folder with a file such as `go.mod` or
 `package.json`, or else the file's own folder.
+
+### Conflicts
 
 On the conflict screen:
 
@@ -107,13 +127,15 @@ On the conflict screen:
 | `T` | Switch the theme |
 | `]` `[` `q` | Next and previous conflicted file, back to the diff view |
 
+### Pages and settings
+
 Markdown files open as pages, except those with conflicts. On a page, changed parts have
 a `+`, and `-` shows where text was removed; `v` shows the exact changes. Mermaid
 diagrams are pictures in iTerm2 3.7 or later, and drawn as text in other terminals,
-inside tmux, with `NO_COLOR`, and if the pictures' font lacks a letter. If zm finds
+inside tmux, with `NO_COLOR`, and if the pictures' font lacks a letter. If inloop finds
 that a text drawing is incomplete, it shows the diagram's source instead.
 
-zm keeps the colouring engine chosen with `t`, the theme chosen with `T`, and
+inloop keeps the colouring engine chosen with `t`, the theme chosen with `T`, and
 unsaved conflict decisions in its per-user configuration directory. Backups of files
 it changes while resolving conflicts are kept for 14 days. Only you can read them.
 
@@ -122,14 +144,14 @@ it changes while resolving conflicts are kept for 14 days. Only you can read the
     make check                        # formatting, modules, vet, tests, govulncheck, build
     make test                         # only the tests
     make screens REPO=path/to/repo    # compare screens in a simulated terminal. Conflicts are made in its own folder
-    ZM_DOCS=path/to/folder go test -v -run Documents ./internal/page    # read every Markdown file below it
-    ZM_REPOS=path/to/repo go test ./internal/git     # compare with git on more repositories
+    INLOOP_DOCS=path/to/folder go test -v -run Documents ./internal/page    # read every Markdown file below it
+    INLOOP_REPOS=path/to/repo go test ./internal/git     # compare with git on more repositories
 
 `make help` lists the rest.
 
 ## Release
 
-A release has zm for macOS and Linux, each for Arm and Intel processors. To make one, push a tag:
+A release has inloop for macOS and Linux, each for Arm and Intel processors. To make one, push a tag:
 
     git tag v1.2.3 && git push origin v1.2.3
 
@@ -141,13 +163,13 @@ pass:
 Add `-f publish=false` to only check and build, without a tag or a release. A version such as
 `v1.2.3-rc.1` becomes a pre-release. To install the newest release:
 
-    gh release download -R psurti/zm -p "zm-macos-$(uname -m).tar.gz" -O - | tar -xz    # on a Mac
-    gh release download -R psurti/zm -p "zm-linux-$(uname -m).tar.gz" -O - | tar -xz    # on Linux
-    ./zm --version
+    gh release download -R psurti/inloop -p "inloop-macos-$(uname -m).tar.gz" -O - | tar -xz    # on a Mac
+    gh release download -R psurti/inloop -p "inloop-linux-$(uname -m).tar.gz" -O - | tar -xz    # on Linux
+    ./inloop --version
 
 macOS blocks a copy downloaded with a browser, because Apple has not notarized it.
 
-On Linux, zm copies with `wl-copy`, `xclip` or `xsel`. Without one of these, or over ssh, it asks
+On Linux, inloop copies with `wl-copy`, `xclip` or `xsel`. Without one of these, or over ssh, it asks
 the terminal to copy, which some terminals ignore, and tmux too unless `set-clipboard` is `on`.
 
 ## Documents

@@ -3,8 +3,8 @@ package view
 import (
 	"slices"
 
-	"zm/internal/colour"
-	"zm/internal/page"
+	"github.com/psurti/inloop/internal/colour"
+	"github.com/psurti/inloop/internal/page"
 )
 
 // Role is the purpose of a colour. A theme says what it looks like.
@@ -147,7 +147,7 @@ var (
 		fgBare:      {0xacb2be, 249},
 	}}
 	// OneLight has darker text than Zed's, which is hard to read on some of
-	// zm's backgrounds.
+	// inloop's backgrounds.
 	OneLight = &Theme{"One Light", page.Light, [roles]shade{
 		bgMain:      {0xfafafa, 231},
 		bgPanel:     {0xebebec, 255},

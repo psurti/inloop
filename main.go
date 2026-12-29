@@ -1,4 +1,4 @@
-// zm shows git changes and commits in the terminal, and helps to resolve merge
+// inloop shows git changes and commits in the terminal, and helps to resolve merge
 // conflicts. It also shows files and folders that are named by their path.
 package main
 
@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,51 +14,55 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 
-	"zm/internal/colour"
-	"zm/internal/doc"
-	"zm/internal/files"
-	"zm/internal/git"
-	"zm/internal/github"
-	"zm/internal/page"
-	"zm/internal/term"
-	"zm/internal/view"
+	"github.com/psurti/inloop/internal/colour"
+	"github.com/psurti/inloop/internal/doc"
+	"github.com/psurti/inloop/internal/draft"
+	"github.com/psurti/inloop/internal/files"
+	"github.com/psurti/inloop/internal/git"
+	"github.com/psurti/inloop/internal/github"
+	"github.com/psurti/inloop/internal/page"
+	"github.com/psurti/inloop/internal/term"
+	"github.com/psurti/inloop/internal/view"
 )
 
-const usage = `zm shows the uncommitted changes and the commits of the git repository in the
-current folder. It changes a file only when you resolve its merge conflicts.
+const usage = `inloop shows the uncommitted changes and the commits of the git repository in
+the current folder. It changes a file only when you resolve its merge conflicts.
 
-usage: zm                                      uncommitted changes and history
-       zm -r REVISION [-- PATH...]             a commit and the working files
-       zm -r REVISION REVISION [-- PATH...]    two commits
-       zm review [ADDRESS]                     the open pull requests on GitHub
-       zm PATH                                 a file, or the files of a folder
-       zm FILE:LINE[:COLUMN]                   a file at a line
+usage: inloop                                    uncommitted changes and history
+       inloop -r REVISION [-- PATH...]           a commit and the working files
+       inloop -r REVISION REVISION [-- PATH...]  two commits
+       inloop review [ADDRESS]                   open pull requests on GitHub
+       inloop PATH                               a file, or files of a folder
+       inloop FILE:LINE[:COLUMN]                 a file at a line
 
 -r takes the revisions that git diff takes:
 
-  zm -r HEAD~2              everything since that commit, uncommitted changes too
-  zm -r HEAD~2^!            that commit alone
-  zm -r main feature        two branches. main..feature means the same
-  zm -r main...feature      what feature changed since it left main
+  inloop -r HEAD~2              everything since that commit, uncommitted changes too
+  inloop -r HEAD~2^!            that commit alone
+  inloop -r main feature        two branches. main..feature means the same
+  inloop -r main...feature      what feature changed since it left main
 
-zm review needs GitHub's command gh, and fetches the commits of each pull request
+inloop review needs GitHub's command gh, and fetches the commits of each pull request
 that you open. It creates no branch. It sends only comments that you write there,
 after you confirm a list of them. To follow names through the code, or to open a file
 in the editor, it checks out the pull request in a temporary worktree, and removes that
 when it ends.
 
-zm review https://github.com/owner/name shows those of any project, and an address that
-ends in /pull/7 opens that one. Unless the current folder is in a clone of the project, zm
-downloads the files of a pull request to a temporary copy when you open it, and the history
-when you first press B. It removes the copy when it ends, unless you changed something there.
+inloop review https://github.com/owner/name shows those of any project, and an address
+that ends in /pull/7 opens that one. Unless the current folder is in a clone of the
+project, inloop downloads the files of a pull request to a temporary copy when you open
+it, and the history when you first press B. It removes the copy when it ends, unless you
+changed something there.
 
-zm PATH shows a file as it is now, inside or outside a repository, and Markdown as a
-page. It shows no changes. For a file called review, type zm ./review, because zm review
-shows pull requests. zm FILE:120 or FILE:120:8 starts at that line and column, in the
-text of a Markdown file. If a file has that whole name, zm opens that one instead.
+inloop PATH shows a file as it is now, inside or outside a repository, and Markdown as a
+page. It shows no changes. For a file called review, type inloop ./review, because
+inloop review shows pull requests. inloop FILE:120 or FILE:120:8 starts at that line and
+column, in the text of a Markdown file. If a file has that whole name, inloop opens that
+one instead.
 
-Press ? inside zm for its keys. Set NO_COLOR=1 to turn colour off.
+Press ? inside inloop for its keys. Set NO_COLOR=1 to turn colour off.
 `
 
 func main() {
@@ -92,7 +97,7 @@ func path(args []string) (*files.Target, error) {
 		args = args[1:]
 	}
 	if len(args) != 1 {
-		return nil, errors.New("give one path. To compare revisions, use zm -r")
+		return nil, errors.New("give one path. To compare revisions, use inloop -r")
 	}
 	t, err := files.Find(args[0])
 	return &t, err
@@ -101,7 +106,7 @@ func path(args []string) (*files.Target, error) {
 func run() int {
 	var ask *git.Question
 	wrong := func(err error) int {
-		fmt.Fprintln(os.Stderr, "zm:", doc.Clean(err.Error()))
+		fmt.Fprintln(os.Stderr, "inloop:", doc.Clean(err.Error()))
 		return 2
 	}
 	review := false
@@ -131,7 +136,7 @@ func run() int {
 			fmt.Print(usage)
 			return 0
 		case "-v", "--version", "version":
-			fmt.Println("zm", version())
+			fmt.Println("inloop", version())
 			return 0
 		default:
 			if w := os.Args[1]; w == "--" || !strings.HasPrefix(w, "-") {
@@ -142,12 +147,12 @@ func run() int {
 			}
 		}
 		if ask == nil && !review && read == nil {
-			fmt.Fprintf(os.Stderr, "zm does not know %q\n\n%s", os.Args[1], usage)
+			fmt.Fprintf(os.Stderr, "inloop does not know %q\n\n%s", os.Args[1], usage)
 			return 2
 		}
 	}
 	fail := func(err error) int {
-		fmt.Fprintln(os.Stderr, "zm:", doc.Clean(err.Error()))
+		fmt.Fprintln(os.Stderr, "inloop:", doc.Clean(err.Error()))
 		return 1
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -177,6 +182,11 @@ func run() int {
 		if hub, err = github.New(dir); err != nil {
 			return wrong(err)
 		}
+	}
+	if err = adopt(); err != nil {
+		return fail(err)
+	}
+	if review {
 		if place != nil {
 			hub.Project, number = place.Project(), place.Number
 			if repo, err = source(ctx, repo, place); err != nil {
@@ -209,7 +219,7 @@ func run() int {
 	})
 	defer func() {
 		for _, s := range a.Close() {
-			fmt.Fprintln(os.Stderr, "zm:", doc.Clean(s))
+			fmt.Fprintln(os.Stderr, "inloop:", doc.Clean(s))
 		}
 	}()
 	sig, err := term.Run(a, wake)
@@ -229,7 +239,7 @@ func version() string {
 	return "unknown"
 }
 
-// zm remembers two choices, the colouring engine and the theme, each in a file
+// inloop remembers two choices, the colouring engine and the theme, each in a file
 // of its own. It works normally if a file cannot be read or written.
 func load(choice string) string {
 	d := support()
@@ -248,14 +258,69 @@ func save(choice, s string) {
 	os.WriteFile(filepath.Join(d, choice), []byte(s+"\n"), 0o644)
 }
 
-// support is zm's own folder in ~/Library/Application Support, or in ~/.config on Linux.
+// support is inloop's own folder in ~/Library/Application Support, or in ~/.config on Linux.
 func support() string {
 	d, err := os.UserConfigDir()
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(d, "zm")
+	return filepath.Join(d, "inloop")
 }
+
+// adopt moves what the user saved while inloop was called zm: choices, conflict
+// decisions, backups and comments that are not sent. It does so once, and never
+// if inloop has a folder already. After an error, inloop must not go on: it would
+// make a folder of its own, and then nothing would ever be moved.
+func adopt() error {
+	to := support()
+	if to == "" {
+		return nil
+	}
+	from := filepath.Join(filepath.Dir(to), "zm")
+	for wait := time.Now().Add(patience); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Lstat(to); err == nil {
+			return nil // moved earlier, or by another inloop just now
+		} else if errors.Is(err, syscall.ENOTDIR) {
+			return nil // the home folder is a file, such as /dev/null, so zm saved nothing there
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("inloop cannot look for the folder of zm, as inloop was called before. Make sure that you can open %s: %w", filepath.Dir(to), err)
+		}
+		if i, err := os.Stat(from); err != nil {
+			// The second look finds a link to a disk that is not there now.
+			if _, e := os.Lstat(from); errors.Is(e, fs.ErrNotExist) {
+				return nil
+			}
+			return fmt.Errorf("the folder of zm, as inloop was called before, cannot be read. If it is a link, connect its disk or remove the link: %w", err)
+		} else if !i.IsDir() {
+			return nil
+		}
+		// Comments that zm is sending would stay listed as not sent in the new folder.
+		unlock, err := draft.LockThere(from)
+		if err == draft.ErrBusy {
+			if time.Now().Before(wait) { // it can also be another inloop, which is quick
+				continue
+			}
+			return errors.New("zm, as inloop was called before, is sending comments. Start inloop again when that is done")
+		}
+		if err != nil && !errors.Is(err, fs.ErrNotExist) { // without a folder for comments, none are being sent
+			return fmt.Errorf("the folder of zm, as inloop was called before, cannot be locked. Quit zm, and rename %s to %s: %w", from, to, err)
+		}
+		err = os.Rename(from, to)
+		if unlock != nil {
+			unlock()
+		}
+		if err == nil {
+			return nil
+		}
+		if _, e := os.Lstat(to); e == nil {
+			return nil
+		}
+		return fmt.Errorf("the folder of zm, as inloop was called before, cannot be renamed. Rename %s to %s: %w", from, to, err)
+	}
+}
+
+// patience is how long adopt waits for another program that uses the folder.
+const patience = time.Second
 
 // source gives the repository for the pull requests of a project: the one of
 // the current folder if it is a clone of the project, or else a hidden copy.
@@ -267,7 +332,7 @@ func source(ctx context.Context, here *git.Repo, p *github.Address) (*git.Repo, 
 	}
 	below := cache("projects")
 	if below == "" {
-		return nil, errors.New("zm found no folder for a temporary copy of the project")
+		return nil, errors.New("inloop found no folder for a temporary copy of the project")
 	}
 	gh, err := exec.LookPath("gh")
 	if err != nil {
@@ -290,7 +355,7 @@ func cache(name string) string {
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(d, "zm", name)
+	return filepath.Join(d, "inloop", name)
 }
 
 func loadEngine() colour.Engine {

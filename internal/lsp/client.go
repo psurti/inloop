@@ -248,7 +248,7 @@ func (c *client) call(ctx context.Context, method string, params, result any) er
 			return fmt.Errorf("%s: %s", c.s.Name, m.Error.Message)
 		}
 		if err := json.Unmarshal(m.Result, result); err != nil && len(m.Result) > 0 {
-			return fmt.Errorf("zm cannot read the answer of %s", c.s.Name)
+			return fmt.Errorf("inloop cannot read the answer of %s", c.s.Name)
 		}
 		return nil
 	case <-c.dead:
@@ -313,7 +313,7 @@ func (c *client) answer(m message) message {
 		r.Result = raw(c.folders())
 	case "client/registerCapability", "client/unregisterCapability", "window/workDoneProgress/create", "window/showMessageRequest":
 	default:
-		r.Result, r.Error = nil, &failure{-32601, "zm does not do this"}
+		r.Result, r.Error = nil, &failure{-32601, "inloop does not do this"}
 	}
 	return r
 }
@@ -321,7 +321,7 @@ func (c *client) answer(m message) message {
 func address(path string) string { return (&url.URL{Scheme: "file", Path: path}).String() }
 
 func (c *client) folders() any {
-	return []any{map[string]any{"uri": address(c.root), "name": "zm"}}
+	return []any{map[string]any{"uri": address(c.root), "name": "inloop"}}
 }
 
 // greet agrees with the server on what both can do.
@@ -332,8 +332,8 @@ func (c *client) greet() {
 	// A link names the word itself. A plain location can be the whole function.
 	link := map[string]any{"linkSupport": true}
 	err := c.call(context.Background(), "initialize", map[string]any{
-		"processId":  syscall.Getpid(), // it ends when zm does
-		"clientInfo": map[string]any{"name": "zm"},
+		"processId":  syscall.Getpid(), // it ends when inloop does
+		"clientInfo": map[string]any{"name": "inloop"},
 		"rootUri":    address(c.root), "workspaceFolders": c.folders(),
 		"initializationOptions": c.s.options,
 		"capabilities": map[string]any{

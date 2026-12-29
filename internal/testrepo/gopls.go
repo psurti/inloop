@@ -23,7 +23,7 @@ func Gopls(t testing.TB) {
 		t.Fatal(err)
 	}
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "gopls"), fmt.Appendf(nil, "#!/bin/sh\nZM_TEST_GOPLS=1 exec %q\n", me), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "gopls"), fmt.Appendf(nil, "#!/bin/sh\nINLOOP_TEST_GOPLS=1 exec %q\n", me), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
@@ -48,7 +48,7 @@ var function = regexp.MustCompile(`^func (\w+)`)
 
 // Child does not return if this process is the stand-in.
 func Child() {
-	if os.Getenv("ZM_TEST_GOPLS") == "" {
+	if os.Getenv("INLOOP_TEST_GOPLS") == "" {
 		return
 	}
 	defer os.Exit(0)

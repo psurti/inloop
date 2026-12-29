@@ -14,7 +14,7 @@ import (
 )
 
 // Go cannot stop a function that takes too long, but the system can stop a
-// process. Reading and drawing therefore happen in a second copy of zm that
+// process. Reading and drawing therefore happen in a second copy of inloop that
 // has no screen and only sees the text it is given.
 const (
 	hidden       = "--hidden-copy"
@@ -32,7 +32,7 @@ func Child() {
 	if len(os.Args) != 3 || os.Args[1] != hidden {
 		return
 	}
-	time.AfterFunc(Limit+Limit/2, func() { os.Exit(3) }) // zm may have gone
+	time.AfterFunc(Limit+Limit/2, func() { os.Exit(3) }) // inloop may have gone
 	src, err := io.ReadAll(os.Stdin)
 	if err != nil {
 		os.Exit(1)

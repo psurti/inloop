@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"zm/internal/doc"
-	"zm/internal/testrepo"
+	"github.com/psurti/inloop/internal/doc"
+	"github.com/psurti/inloop/internal/testrepo"
 )
 
 // blamed gives the title for each line of one side, or "-" if it is in no commit.

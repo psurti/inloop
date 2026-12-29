@@ -6,12 +6,15 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
-	"zm/internal/git"
-	"zm/internal/github"
-	"zm/internal/testrepo"
-	"zm/internal/view"
+	"github.com/psurti/inloop/internal/draft"
+	"github.com/psurti/inloop/internal/git"
+	"github.com/psurti/inloop/internal/github"
+	"github.com/psurti/inloop/internal/testrepo"
+	"github.com/psurti/inloop/internal/view"
 )
 
 func TestRevisions(t *testing.T) {
@@ -62,6 +65,7 @@ func TestMistakes(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", "")
 	t.Setenv("XDG_CACHE_HOME", "")
+	was := saved(t)
 	args, out := os.Args, os.Stderr
 	defer func() { os.Args, os.Stderr = args, out }()
 	for _, in := range []string{"-r", "-r nosuch", "-r a", "-r HEAD HEAD HEAD", "-r HEAD:a", "-r HEAD -- ../x", "HEAD", "-x", "review x", "review -r HEAD", "review", "review https://github.com/a/b", "review https://github.com/a/b c", "review https://github.com/a", "review git@github.com:a/b", "a b", "-- a b", "--", "none.md", "-- -x", "/dev/null", "-", "a:0", "a:1:0", ".:3", "none:3", "none:3:4"} {
@@ -69,15 +73,26 @@ func TestMistakes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		os.Args, os.Stderr = append([]string{"zm"}, strings.Fields(in)...), f
+		os.Args, os.Stderr = append([]string{"inloop"}, strings.Fields(in)...), f
 		n := run()
 		b, _ := os.ReadFile(f.Name())
-		if n != 2 || (strings.HasPrefix(in, "-r") || strings.HasPrefix(in, "review") || in != "-" && in != "-x") && strings.Count(string(b), "\n") != 1 || !strings.HasPrefix(string(b), "zm") {
+		if n != 2 || (strings.HasPrefix(in, "-r") || strings.HasPrefix(in, "review") || in != "-" && in != "-x") && strings.Count(string(b), "\n") != 1 || !strings.HasPrefix(string(b), "inloop") {
 			t.Errorf("%s: status %d, %s", in, n, b)
 		}
 	}
 	if es, _ := os.ReadDir(cache("projects")); len(es) != 0 {
 		t.Error("a copy is left", es)
+	}
+	screen := os.Stdout
+	defer func() { os.Stdout = screen }()
+	os.Stdout, _ = os.Open(os.DevNull) // nobody reads the version and the help
+	for _, in := range []string{"--version", "--help"} {
+		if os.Args = []string{"inloop", in}; run() != 0 {
+			t.Error(in)
+		}
+	}
+	if there(support()) || !there(was) {
+		t.Error("a start that shows nothing moved the folder of zm")
 	}
 }
 
@@ -151,7 +166,7 @@ func TestSource(t *testing.T) {
 		"broken":        {broken, false},
 	} {
 		here, _ := git.Open(t.Context(), x.dir)
-		t.Setenv("GIT_PREFIX", "elsewhere/") // of those that zm removes, one that does no harm in a clone
+		t.Setenv("GIT_PREFIX", "elsewhere/") // of those that inloop removes, one that does no harm in a clone
 		r, err := source(t.Context(), here, &at)
 		if err != nil {
 			t.Fatal(name, err)
@@ -175,12 +190,12 @@ func TestSource(t *testing.T) {
 	}
 }
 
-// The theme is the same after zm starts again. An unknown one is One Dark.
+// The theme is the same after inloop starts again. An unknown one is One Dark.
 func TestSavedTheme(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", "")
 	if got := loadTheme(); got != view.OneDark {
-		t.Errorf("zm begins with %s", got.Name)
+		t.Errorf("inloop begins with %s", got.Name)
 	}
 	for _, th := range view.Themes {
 		saveTheme(th)
@@ -192,4 +207,258 @@ func TestSavedTheme(t *testing.T) {
 	if got := loadTheme(); got != view.OneDark {
 		t.Errorf("an unknown theme gives %s", got.Name)
 	}
+}
+
+const pull = "https://github.com/acme/app/pull/12"
+
+// saved makes the folder of zm, as inloop was called before, in the home folder
+// of a test. It holds a theme and a comment that is not sent.
+func saved(t *testing.T) (dir string) {
+	t.Helper()
+	dir = filepath.Join(filepath.Dir(support()), "zm")
+	s, err := draft.New(dir, pull)
+	if err == nil {
+		err = s.Put(&draft.Draft{Pull: pull, Path: "a.go", Text: "not sent", Time: time.Now(), OnFile: true})
+	}
+	if err == nil {
+		err = os.WriteFile(filepath.Join(dir, "theme"), []byte("one-light\n"), 0o644)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func there(path string) bool {
+	_, err := os.Lstat(path)
+	return err == nil
+}
+
+// home gives the test a home folder of its own.
+func home(t *testing.T) {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("XDG_CACHE_HOME", "")
+}
+
+// has fails unless a folder holds what saved made.
+func has(t *testing.T, dir string) {
+	t.Helper()
+	s, _ := draft.New(dir, pull)
+	if ds, err := s.List(); err != nil || len(ds) != 1 || ds[0].Text != "not sent" {
+		t.Error("the comment is not there", ds, err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "theme")); string(b) != "one-light\n" {
+		t.Errorf("the theme is %q", b)
+	}
+}
+
+func TestAdopt(t *testing.T) {
+	home(t)
+	if err := adopt(); err != nil || there(support()) {
+		t.Fatal("without a folder of zm:", err)
+	}
+	was := saved(t)
+	if err := adopt(); err != nil || there(was) {
+		t.Fatal("the folder of zm is still there:", err)
+	}
+	has(t, support())
+	if loadTheme() != view.OneLight {
+		t.Error("the theme is lost")
+	}
+	if unlock, err := draft.Lock(support()); err != nil {
+		t.Error("comments cannot be sent after the move:", err)
+	} else {
+		unlock()
+	}
+	// A zm that still runs makes a folder again. It must not replace the new one.
+	saved(t)
+	os.WriteFile(filepath.Join(was, "theme"), []byte("one-dark\n"), 0o644)
+	if err := adopt(); err != nil || !there(was) {
+		t.Error("with both folders:", err)
+	}
+	has(t, support())
+}
+
+// The first zm had no folder for comments, and so no lock.
+func TestAdoptWithoutComments(t *testing.T) {
+	home(t)
+	was := saved(t)
+	os.RemoveAll(filepath.Join(was, "comments"))
+	if err := adopt(); err != nil || there(was) || loadTheme() != view.OneLight {
+		t.Error(err)
+	}
+}
+
+// If the folder moved while zm sends, the sent comments would be listed again.
+func TestAdoptWhileSending(t *testing.T) {
+	home(t)
+	was := saved(t)
+	unlock, err := draft.Lock(was)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := adopt(); err == nil || !strings.Contains(err.Error(), "is sending") || there(support()) {
+		t.Error(err)
+	}
+	has(t, was)
+	unlock()
+	if err := adopt(); err != nil {
+		t.Error(err)
+	}
+	has(t, support())
+}
+
+func TestAdoptFails(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("nothing is forbidden to root")
+	}
+	home(t)
+	was := saved(t)
+	above := filepath.Dir(was)
+	os.Chmod(above, 0o500)
+	defer os.Chmod(above, 0o700)
+	if err := adopt(); err == nil || !strings.Contains(err.Error(), was) || !strings.Contains(err.Error(), support()) || there(support()) {
+		t.Error(err)
+	}
+	has(t, was)
+}
+
+// Whatever is wrong with the old folder, inloop stops and leaves it alone.
+func TestAdoptStops(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("nothing is forbidden to root")
+	}
+	for name, x := range map[string]struct {
+		path func(was string) string // what may not be read
+		want string
+	}{
+		"lock":   {func(was string) string { return filepath.Join(was, "comments", "lock") }, "cannot be locked. Quit zm, and rename "},
+		"folder": {func(was string) string { return filepath.Dir(was) }, "cannot look for the folder of zm"},
+	} {
+		home(t)
+		was := saved(t)
+		if name == "lock" {
+			unlock, err := draft.Lock(was) // makes the file
+			if err != nil {
+				t.Fatal(err)
+			}
+			unlock()
+		}
+		p := x.path(was)
+		i, err := os.Stat(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		os.Chmod(p, 0)
+		err = adopt()
+		os.Chmod(p, i.Mode().Perm())
+		if err == nil || !strings.Contains(err.Error(), x.want) || there(support()) {
+			t.Errorf("%s: %v", name, err)
+		}
+		has(t, was)
+	}
+}
+
+// The folder can be a link, also to a disk that is not there now.
+func TestAdoptLink(t *testing.T) {
+	home(t)
+	was := saved(t)
+	disk := filepath.Join(t.TempDir(), "disk")
+	os.Rename(was, disk+" away")
+	if err := os.Symlink(disk, was); err != nil {
+		t.Fatal(err)
+	}
+	if err := adopt(); err == nil || !strings.Contains(err.Error(), "cannot be read") || !there(was) || there(support()) {
+		t.Error("without the disk:", err)
+	}
+	os.Rename(disk+" away", disk)
+	if err := adopt(); err != nil || there(was) {
+		t.Error(err)
+	}
+	has(t, support())
+}
+
+func TestAdoptWithoutHome(t *testing.T) {
+	home(t)
+	t.Setenv("HOME", "")
+	if err := adopt(); err != nil {
+		t.Error(err)
+	}
+}
+
+// Where no folder of zm can be, inloop starts as if it had never been called zm.
+func TestAdoptFile(t *testing.T) {
+	home(t)
+	was := filepath.Join(filepath.Dir(support()), "zm")
+	os.MkdirAll(filepath.Dir(was), 0o700)
+	if err := os.WriteFile(was, []byte("a file"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := adopt(); err != nil || !there(was) || there(support()) {
+		t.Error("with a file called zm:", err)
+	}
+	t.Setenv("HOME", was)
+	if err := adopt(); err != nil {
+		t.Error("with a file as the home folder:", err)
+	}
+}
+
+// Several can start at once. None of them may stop, or bring the old folder back.
+func TestAdoptTogether(t *testing.T) {
+	for range 20 {
+		home(t)
+		was := saved(t)
+		var all sync.WaitGroup
+		for range 8 {
+			all.Go(func() {
+				if err := adopt(); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		all.Wait()
+		if there(was) {
+			t.Error("the folder of zm is there again")
+		}
+		has(t, support())
+	}
+}
+
+// A start moves the folder before it makes a temporary copy, which fails here. If
+// the folder cannot move, the start ends before that.
+func TestStartAdopts(t *testing.T) {
+	home(t)
+	was := saved(t)
+	bin := t.TempDir()
+	os.WriteFile(filepath.Join(bin, "gh"), []byte("#!/bin/sh\nexit 1\n"), 0o755)
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	c := filepath.Dir(filepath.Dir(cache("projects")))
+	os.MkdirAll(filepath.Dir(c), 0o700)
+	if err := os.WriteFile(c, nil, 0o600); err != nil { // no folder can be made in a file
+		t.Fatal(err)
+	}
+	t.Chdir(t.TempDir())
+	args, out := os.Args, os.Stderr
+	defer func() { os.Args, os.Stderr = args, out }()
+	os.Args = []string{"inloop", "review", "https://github.com/acme/app"}
+	os.Stderr, _ = os.CreateTemp(t.TempDir(), "")
+	unlock, err := draft.Lock(was)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := run()
+	unlock()
+	if b, _ := os.ReadFile(os.Stderr.Name()); n != 1 || !strings.Contains(string(b), "is sending") || strings.Count(string(b), "\n") != 1 || there(support()) {
+		t.Errorf("while zm sends: status %d, %s", n, b)
+	}
+	has(t, was)
+	if n := run(); n != 1 {
+		t.Error("status", n)
+	}
+	if there(was) {
+		t.Error("the folder of zm has not moved")
+	}
+	has(t, support())
 }

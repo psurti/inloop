@@ -11,11 +11,11 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
-	"zm/internal/view"
+	"github.com/psurti/inloop/internal/view"
 )
 
 // lineArgs gives the arguments that open a file at a line. The second result
-// is false if zm does not know the editor.
+// is false if inloop does not know the editor.
 func lineArgs(editor, path string, line int) ([]string, bool) {
 	if line <= 0 {
 		return []string{path}, true
@@ -32,7 +32,7 @@ func lineArgs(editor, path string, line int) ([]string, bool) {
 }
 
 // columnArgs gives the arguments that open a file at a character of a line,
-// which follows the text in before. It is nil if zm does not know how.
+// which follows the text in before. It is nil if inloop does not know how.
 func columnArgs(editor, path string, line int, before string) []string {
 	if line <= 0 || before == "" {
 		return nil
@@ -104,7 +104,7 @@ func edit(e *view.Edit) (string, error) {
 	defer signal.Stop(quiet)
 	err := c.Run()
 	if !known {
-		return fmt.Sprintf("zm cannot pass a line number to this editor. The line is %d", e.Line), err
+		return fmt.Sprintf("inloop cannot pass a line number to this editor. The line is %d", e.Line), err
 	}
 	return "", err
 }

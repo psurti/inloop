@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"zm/internal/testrepo"
+	"github.com/psurti/inloop/internal/testrepo"
 )
 
 // checked opens the second pull request of pulls, with these checks.

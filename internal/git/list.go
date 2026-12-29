@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"zm/internal/doc"
+	"github.com/psurti/inloop/internal/doc"
 )
 
 // State is what is uncommitted now.

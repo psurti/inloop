@@ -7,7 +7,7 @@ import (
 	"strings"
 	"sync"
 
-	"zm/internal/doc"
+	"github.com/psurti/inloop/internal/doc"
 )
 
 // Seg is a piece of one row: part of the shown text from From to To, or S,
@@ -201,7 +201,7 @@ func (d *Doc) FoldOn(paper Paper, w int, open func(sect int32) bool, draw func(s
 	return out
 }
 
-// order gives the rows that zm adds, such as blank ones, a position of their
+// order gives the rows that inloop adds, such as blank ones, a position of their
 // own between the text around them. In a description, several parts can stand on
 // one line, and a row is found again by its position.
 func (l *Lines) order() {

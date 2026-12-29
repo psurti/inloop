@@ -25,7 +25,7 @@ type Server struct {
 	settings map[string]any    // by section
 	options  any               // sent at the start
 	// Some answer before they know the project, and then leave places out. loaded
-	// recognises the notice that ends this. patience is how long zm waits for
+	// recognises the notice that ends this. patience is how long inloop waits for
 	// a notice that is not promised, or 0 for as long as it takes.
 	loaded   func(method string, params []byte) bool
 	patience time.Duration
@@ -96,7 +96,7 @@ func For(path string) (*Server, error) {
 	if ext == "" {
 		ext = "these"
 	}
-	return nil, fmt.Errorf("zm has no code navigation for %s files, only for Go, TypeScript, JavaScript, Python and Rust", ext)
+	return nil, fmt.Errorf("inloop has no code navigation for %s files, only for Go, TypeScript, JavaScript, Python and Rust", ext)
 }
 
 // Project finds the folder that a file belongs to, for a file that was not

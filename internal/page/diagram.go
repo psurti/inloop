@@ -32,7 +32,7 @@ var (
 func drawDiagram(src string, w int) *Drawing {
 	svg, err := mermaid.Render(src)
 	if errors.Is(err, mermaid.ErrUnsupported) {
-		return &Drawing{Reason: "zm cannot draw this type of diagram: " + kindOf(src)}
+		return &Drawing{Reason: "inloop cannot draw this type of diagram: " + kindOf(src)}
 	}
 	if err != nil {
 		return &Drawing{Reason: "This diagram has a mistake: " + reason(err)}

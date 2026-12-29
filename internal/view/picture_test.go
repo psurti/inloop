@@ -9,14 +9,14 @@ import (
 )
 
 // TestPicture writes the screen as a web page, to judge colours by eye:
-// ZM_PICTURE=out.html ZM_REPO=path ZM_KEYS="2 enter" go test -run Picture ./internal/view
+// INLOOP_PICTURE=out.html INLOOP_REPO=path INLOOP_KEYS="2 enter" go test -run Picture ./internal/view
 func TestPicture(t *testing.T) {
-	out := os.Getenv("ZM_PICTURE")
+	out := os.Getenv("INLOOP_PICTURE")
 	if out == "" {
-		t.Skip("ZM_PICTURE is not set")
+		t.Skip("INLOOP_PICTURE is not set")
 	}
-	d := start(t, os.Getenv("ZM_REPO"), 170, 44)
-	for _, k := range strings.Fields(os.Getenv("ZM_KEYS")) {
+	d := start(t, os.Getenv("INLOOP_REPO"), 170, 44)
+	for _, k := range strings.Fields(os.Getenv("INLOOP_KEYS")) {
 		d.press(k)
 	}
 	f := d.Frame()

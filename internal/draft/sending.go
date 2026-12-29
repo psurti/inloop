@@ -9,8 +9,8 @@ import (
 	"syscall"
 )
 
-// Sending is the record of a review that zm has started on GitHub. It stays
-// until zm knows what became of it, also after a crash.
+// Sending is the record of a review that inloop has started on GitHub. It stays
+// until inloop knows what became of it, also after a crash.
 type Sending struct {
 	Review  string            // its id
 	Account string            // who sends it
@@ -69,16 +69,21 @@ func (s *Store) End(r *Sending, published bool) error {
 	return err
 }
 
-// ErrBusy means that another zm is sending.
-var ErrBusy = errors.New("another zm is sending comments")
+// ErrBusy means that another inloop is sending.
+var ErrBusy = errors.New("another inloop is sending comments")
 
-// Lock keeps every other zm from sending. The system ends it if zm crashes.
+// Lock keeps every other inloop from sending. The system ends it if inloop crashes.
 func Lock(support string) (unlock func(), err error) {
-	d := filepath.Join(support, folder)
-	if err := os.MkdirAll(d, 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(support, folder), 0o700); err != nil {
 		return nil, err
 	}
-	f, err := os.OpenFile(filepath.Join(d, "lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	return LockThere(support)
+}
+
+// LockThere is Lock for a folder that must not be made. The error is
+// fs.ErrNotExist if there is no folder for comments.
+func LockThere(support string) (unlock func(), err error) {
+	f, err := os.OpenFile(filepath.Join(support, folder, "lock"), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, err
 	}

@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"zm/internal/doc"
-	"zm/internal/git"
-	"zm/internal/testrepo"
+	"github.com/psurti/inloop/internal/doc"
+	"github.com/psurti/inloop/internal/git"
+	"github.com/psurti/inloop/internal/testrepo"
 )
 
 func versions(t *testing.T) *testrepo.Repo {

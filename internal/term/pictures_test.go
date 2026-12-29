@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"zm/internal/page"
-	"zm/internal/view"
+	"github.com/psurti/inloop/internal/page"
+	"github.com/psurti/inloop/internal/view"
 )
 
 func show(f *view.Frame, p *page.Picture, x, y, from int) {

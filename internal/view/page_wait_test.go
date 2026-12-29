@@ -4,10 +4,10 @@ import (
 	"os"
 	"testing"
 
-	"zm/internal/colour"
-	"zm/internal/doc"
-	"zm/internal/page"
-	"zm/internal/testrepo"
+	"github.com/psurti/inloop/internal/colour"
+	"github.com/psurti/inloop/internal/doc"
+	"github.com/psurti/inloop/internal/page"
+	"github.com/psurti/inloop/internal/testrepo"
 )
 
 // half is a changed file that waits for two pages, and has only the new one.

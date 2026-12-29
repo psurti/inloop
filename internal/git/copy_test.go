@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"zm/internal/doc"
-	"zm/internal/testrepo"
+	"github.com/psurti/inloop/internal/doc"
+	"github.com/psurti/inloop/internal/testrepo"
 )
 
 const address = "https://github.com/acme/app"
@@ -371,7 +371,7 @@ func TestSweepCopies(t *testing.T) {
 	os.WriteFile(record(tree.Dir), []byte(s), 0o600)
 	odd := orphan(t, r)
 
-	// zm was killed during the checkout.
+	// inloop was killed during the checkout.
 	r, tree, _ = worked(t, below)
 	os.WriteFile(filepath.Join(tree.Dir, "half"), nil, 0o644)
 	os.Remove(record(tree.Dir))
@@ -383,7 +383,7 @@ func TestSweepCopies(t *testing.T) {
 	late := orphan(t, hidden(t, below))
 	os.Rename(late.folder, filepath.Join(below, going+filepath.Base(late.folder)))
 
-	// These are not zm's to delete.
+	// These are not inloop's to delete.
 	outside := t.TempDir()
 	os.WriteFile(filepath.Join(outside, "file"), nil, 0o644)
 	number := copyName.FindStringSubmatch(filepath.Base(plain.folder))[2]
@@ -496,7 +496,7 @@ func TestCopyHalfRemoved(t *testing.T) {
 		}
 	}
 	path := os.Getenv("PATH")
-	breaks(t, &moved, "touch MARK;") // as if zm had ended
+	breaks(t, &moved, "touch MARK;") // as if inloop had ended
 	SweepCopies(context.Background(), below)
 	if !there(moved.Dir) {
 		t.Fatal("it was not cut off")
@@ -680,7 +680,7 @@ func TestCopyIsLight(t *testing.T) {
 }
 
 // To see a rename, git also reads files that are gone. A merge hides them from
-// what zm fetches at once.
+// what inloop fetches at once.
 func TestCopyBlameAfterMerge(t *testing.T) {
 	h, _, _ := aged(t)
 	h.Git("checkout", "-q", "main")
@@ -959,7 +959,7 @@ func TestCopyBlameIgnoresNoCommits(t *testing.T) {
 	}
 }
 
-// What the user puts beside zm's own worktree, or into the copy itself, is work
+// What the user puts beside inloop's own worktree, or into the copy itself, is work
 // too. The record beside the worktree says nothing about it.
 func TestCopyKeepsWhatIsBeside(t *testing.T) {
 	write := func(p string) { must(t, os.WriteFile(p, []byte("my work\n"), 0o644)) }
@@ -1142,7 +1142,7 @@ func TestCopyKeepsHiddenWork(t *testing.T) {
 	}
 }
 
-// Nothing that zm itself does looks like work of the user.
+// Nothing that inloop itself does looks like work of the user.
 func TestCopyGoesAfterDownloads(t *testing.T) {
 	h, base, head := aged(t)
 	other := h.Topic("other", map[string]string{"b": "other\n"})

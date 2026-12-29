@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"zm/internal/git"
-	"zm/internal/testrepo"
+	"github.com/psurti/inloop/internal/git"
+	"github.com/psurti/inloop/internal/testrepo"
 )
 
 // put moves the cursor to a text on the line that holds another.

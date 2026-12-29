@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"zm/internal/doc"
-	"zm/internal/git"
+	"github.com/psurti/inloop/internal/doc"
+	"github.com/psurti/inloop/internal/git"
 )
 
 // The bottom line says who last changed the current line. git answers for a

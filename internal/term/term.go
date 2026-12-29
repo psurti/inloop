@@ -13,7 +13,7 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 
-	"zm/internal/view"
+	"github.com/psurti/inloop/internal/view"
 )
 
 type colours uint8
@@ -184,7 +184,7 @@ func name(e *tcell.EventKey) string {
 func Run(a *view.App, wake <-chan struct{}) (sig os.Signal, err error) {
 	dev, err := tcell.NewDevTty()
 	if err != nil {
-		return nil, errors.New("zm needs a terminal: " + err.Error())
+		return nil, errors.New("inloop needs a terminal: " + err.Error())
 	}
 	s := &screen{tty: &tty{Tty: dev}, mode: detect(), styles: map[view.Style]tcell.Style{}}
 	var opts []tcell.TerminfoScreenOption
@@ -202,7 +202,7 @@ func Run(a *view.App, wake <-chan struct{}) (sig os.Signal, err error) {
 		s.Fini()
 		if r := recover(); r != nil {
 			err = fmt.Errorf("internal error: %v", r)
-			if os.Getenv("ZM_TRACE") != "" {
+			if os.Getenv("INLOOP_TRACE") != "" {
 				panic(r)
 			}
 		}

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"zm/internal/view"
+	"github.com/psurti/inloop/internal/view"
 )
 
 func TestLineArgs(t *testing.T) {

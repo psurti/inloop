@@ -3,8 +3,8 @@ package view
 import (
 	"slices"
 
-	"zm/internal/doc"
-	"zm/internal/git"
+	"github.com/psurti/inloop/internal/doc"
+	"github.com/psurti/inloop/internal/git"
 )
 
 const (

@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"zm/internal/doc"
-	"zm/internal/page"
-	"zm/internal/testrepo"
+	"github.com/psurti/inloop/internal/doc"
+	"github.com/psurti/inloop/internal/page"
+	"github.com/psurti/inloop/internal/testrepo"
 )
 
 // at makes a file's header the current line.

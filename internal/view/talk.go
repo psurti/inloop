@@ -6,8 +6,8 @@ import (
 	"strings"
 	"sync"
 
-	"zm/internal/github"
-	"zm/internal/page"
+	"github.com/psurti/inloop/internal/github"
+	"github.com/psurti/inloop/internal/page"
 )
 
 // talkPanel is a panel with the comments on the current line.

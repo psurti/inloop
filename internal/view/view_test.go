@@ -12,14 +12,14 @@ import (
 	"testing"
 	"time"
 
-	"zm/internal/colour"
-	"zm/internal/git"
-	"zm/internal/page"
-	"zm/internal/testrepo"
+	"github.com/psurti/inloop/internal/colour"
+	"github.com/psurti/inloop/internal/git"
+	"github.com/psurti/inloop/internal/page"
+	"github.com/psurti/inloop/internal/testrepo"
 )
 
 func TestMain(m *testing.M) {
-	if race { // which makes a slow computer need more than zm's own limit
+	if race { // which makes a slow computer need more than inloop's own limit
 		page.Limit = 10 * time.Second
 		patience = time.Minute
 	}
@@ -34,7 +34,7 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// patience is how long a test waits before it says that zm is stuck.
+// patience is how long a test waits before it says that inloop is stuck.
 var patience = 20 * time.Second
 
 type driver struct {
@@ -55,7 +55,7 @@ func support(t testing.TB) string {
 	return supports[t]
 }
 
-// start opens zm. With words, it is started as with -r.
+// start opens inloop. With words, it is started as with -r.
 func start(t testing.TB, dir string, w, h int, words ...string) *driver {
 	t.Helper()
 	d := begin(t, dir, w, h, words...)
@@ -505,7 +505,7 @@ func TestStagingKeysDoNothing(t *testing.T) {
 func TestSidebar(t *testing.T) {
 	g := testrepo.New(t)
 	g.Write("a.txt", "a\n")
-	title := "A title that is much longer than the sidebar is wide when zm starts"
+	title := "A title that is much longer than the sidebar is wide when inloop starts"
 	g.Commit(title)
 	g.Write("a.txt", "b\n")
 	g.Write("sub/new.txt", "n\n")

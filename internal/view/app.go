@@ -11,13 +11,13 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"zm/internal/colour"
-	"zm/internal/doc"
-	"zm/internal/files"
-	"zm/internal/git"
-	"zm/internal/github"
-	"zm/internal/page"
-	"zm/internal/resolve"
+	"github.com/psurti/inloop/internal/colour"
+	"github.com/psurti/inloop/internal/doc"
+	"github.com/psurti/inloop/internal/files"
+	"github.com/psurti/inloop/internal/git"
+	"github.com/psurti/inloop/internal/github"
+	"github.com/psurti/inloop/internal/page"
+	"github.com/psurti/inloop/internal/resolve"
 )
 
 // document is what the main area shows: one commit, a comparison, or all
@@ -56,7 +56,7 @@ type place struct {
 const (
 	tabChanges = 1
 	tabHistory = 2
-	tabCompare = 3 // the comparison, or the pull requests. Only if zm was started with either
+	tabCompare = 3 // the comparison, or the pull requests. Only if inloop was started with either
 )
 
 // Edit asks for the user's editor. Line is 0 if it is not known.

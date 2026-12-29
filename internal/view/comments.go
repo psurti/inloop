@@ -9,20 +9,20 @@ import (
 	"strconv"
 	"strings"
 
-	"zm/internal/doc"
-	"zm/internal/github"
-	"zm/internal/page"
+	"github.com/psurti/inloop/internal/doc"
+	"github.com/psurti/inloop/internal/github"
+	"github.com/psurti/inloop/internal/page"
 )
 
 // talk is what is known about the unresolved comments of a pull request. Those
-// that zm reads belong to the version it shows, or it does not keep them.
+// that inloop reads belong to the version it shows, or it does not keep them.
 type talk struct {
-	read    bool // there is an answer. It stays while zm asks again
+	read    bool // there is an answer. It stays while inloop asks again
 	reading bool
 	newer   bool   // GitHub has a newer version
-	closed  string // "merged" or "closed", once zm knows it. It then loads no newer version
+	closed  string // "merged" or "closed", once inloop knows it. It then loads no newer version
 	err     string
-	more    bool // there are more threads than zm reads
+	more    bool // there are more threads than inloop reads
 	total   int
 	// Threads by the file they are on. Those on files that are no longer
 	// changed are with the text at the top.
@@ -43,7 +43,7 @@ func (s spot) compare(t spot) int {
 
 const (
 	totalRow = "Comments: "
-	notPull  = "Comments are shown only in the pull requests of zm review"
+	notPull  = "Comments are shown only in the pull requests of inloop review"
 	notHere  = "Comments belong to the pull request. Press 3 for it"
 )
 
@@ -58,7 +58,7 @@ func (a *App) readTalk(d *document) {
 	n := a.talkN
 	k := d.talk
 	k.reading, k.newer, k.err = true, false, ""
-	a.readDrafts(d) // another zm can have changed them
+	a.readDrafts(d) // another inloop can have changed them
 	also := k.answered()
 	a.overNet(func() {
 		defer stop()
@@ -351,7 +351,7 @@ func (a *App) unread() string {
 	case k.read:
 		return ""
 	case k.newer && k.closed != "":
-		return "The comments are for a newer version, which zm cannot show. The pull request has been " + k.closed
+		return "The comments are for a newer version, which inloop cannot show. The pull request has been " + k.closed
 	case k.newer:
 		return "The comments are for a newer version. Press r to see it"
 	case k.err != "":

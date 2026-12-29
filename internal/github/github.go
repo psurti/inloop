@@ -42,7 +42,7 @@ type Pull struct {
 	Created        time.Time
 }
 
-var ErrNoGh = errors.New("zm review needs GitHub's command gh, which was not found. See https://cli.github.com")
+var ErrNoGh = errors.New("inloop review needs GitHub's command gh, which was not found. See https://cli.github.com")
 
 // New fails if gh is not installed.
 func New(dir string) (*Client, error) {
@@ -140,7 +140,7 @@ func read(b []byte, err error, to any) error {
 		return err
 	}
 	if json.Unmarshal(b, to) != nil {
-		return errors.New("zm cannot read the answer of gh")
+		return errors.New("inloop cannot read the answer of gh")
 	}
 	return nil
 }

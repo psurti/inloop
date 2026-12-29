@@ -9,14 +9,14 @@ import (
 	"testing"
 	"time"
 
-	"zm/internal/colour"
-	"zm/internal/git"
-	"zm/internal/github"
-	"zm/internal/page"
-	"zm/internal/testrepo"
+	"github.com/psurti/inloop/internal/colour"
+	"github.com/psurti/inloop/internal/git"
+	"github.com/psurti/inloop/internal/github"
+	"github.com/psurti/inloop/internal/page"
+	"github.com/psurti/inloop/internal/testrepo"
 )
 
-// beginReview starts zm as with review.
+// beginReview starts inloop as with review.
 func beginReview(t testing.TB, dir string, w, h int) *driver {
 	t.Helper()
 	r, err := git.Open(context.Background(), dir)
@@ -54,7 +54,7 @@ func review(t testing.TB, dir string, w, h int) *driver {
 	return d
 }
 
-// until lets zm work until something is true, while other tasks may hang.
+// until lets inloop work until something is true, while other tasks may hang.
 func (d *driver) until(what string, ok func() bool) {
 	d.t.Helper()
 	for end := time.Now().Add(patience); !ok(); time.Sleep(time.Millisecond) {

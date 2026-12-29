@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"zm/internal/doc"
+	"github.com/psurti/inloop/internal/doc"
 )
 
 const source = "package main\n\n/* first\n   middle\n   last */\nvar s = `one\ntwo`\n\nfunc main() { return 42 }\n"

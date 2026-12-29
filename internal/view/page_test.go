@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"zm/internal/page"
-	"zm/internal/testrepo"
+	"github.com/psurti/inloop/internal/page"
+	"github.com/psurti/inloop/internal/testrepo"
 )
 
 const before = `# Guide

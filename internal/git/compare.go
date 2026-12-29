@@ -7,12 +7,12 @@ import (
 	"path/filepath"
 	"strings"
 
-	"zm/internal/doc"
+	"github.com/psurti/inloop/internal/doc"
 )
 
 // Question is what the user asked to compare, in git's own notation.
 type Question struct {
-	Dir       string   // where the user started zm. Paths are relative to it
+	Dir       string   // where the user started inloop. Paths are relative to it
 	Revisions []string // one or two
 	Paths     []string
 }

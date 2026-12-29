@@ -1,8 +1,8 @@
-"""Compares the screen that zm means to draw with what a terminal shows.
-usage: go build -tags zmdebug -o zm-debug . && python3 test/terminal/screens.py REPOSITORY...
+"""Compares the screen that inloop means to draw with what a terminal shows.
+usage: go build -tags inloopdebug -o inloop-debug . && python3 test/terminal/screens.py REPOSITORY...
 """
 import json,random,subprocess,sys
-from zm import *
+from inloop import *
 random.seed(7); tot=bad=0
 keys=['\x0e']*3+['\x16','\x1b[B','\x10','\x1b[5~','n','n','p',']','[','f','s','b','\r','e','E','c','\x1b[H','\x1b[F','\x1b[<65;60;10M','\x1b[<64;60;10M','\x1b[<0;60;12M\x1b[<0;60;12m','\x1b[<0;30;8M\x1b[<0;30;8m','/line\r',':12:3\r',':900\r',':4','\x07','?','2','1','3','\r','}','{','m','z','r','t','T','v','v','\x1bv','\x1b>','\x1b[C','\x1b[C','\x1b[D','\x01','\x05','\x1bf','\x1bb','\x1b[1;3C','x','C','N','P','\t','\x1b[<0;38;9M\x1b[<32;55;9M\x1b[<0;55;9m']
 for repo in sys.argv[1:]:
@@ -18,7 +18,7 @@ for repo in sys.argv[1:]:
       bad+=n; r.key('\x07\x07\x07q'); e=r.end()
       if n or e or not ok or r.vt.un: print(os.path.basename(repo),apple,w,h,'ready',ok,'wrong',n,'exit',e,r.vt.un,first)
 
-# zm review, with a stand-in for gh. ssh tries to ask for a password through the terminal.
+# inloop review, with a stand-in for gh. ssh tries to ask for a password through the terminal.
 T=tempfile.mkdtemp(); B=T+'/bin'; R=T+'/repo'; os.mkdir(B); ASK='PASSWORD-PROMPT'
 def tool(name,text): open(B+'/'+name,'w').write('#!/bin/sh\n'+text); os.chmod(B+'/'+name,0o755)
 E=dict(os.environ,GIT_CONFIG_GLOBAL='/dev/null',GIT_CONFIG_SYSTEM='/dev/null',**{f'GIT_{a}_{b}':'t@t' for a in ('AUTHOR','COMMITTER') for b in ('NAME','EMAIL')})
@@ -75,7 +75,7 @@ for apple in (True,False):
     r.key('\x07\x07q'); e=r.end(); bad+=len(wrong)
     if wrong or e: print('review',apple,w,h,'wrong',wrong,'exit',e); bad+=bool(e)
 
-# zm review ADDRESS, in a folder that is not in a repository. git reads the project from R.
+# inloop review ADDRESS, in a folder that is not in a repository. git reads the project from R.
 F=os.path.realpath(tempfile.mkdtemp()); C=F+'/home'; os.mkdir(C)
 open(T+'/global','w').write(f'[url "{R}"]\n\tinsteadOf = https://github.com/acme/app\n')
 json.dump(dict(pr(1,'First',ids[0],ids[1]),state='OPEN'),open(T+'/one','w'))
@@ -94,10 +94,10 @@ for apple in (True,False):
       for i in range(30):
         k=random.choice(keys); r.key(k,.02); b=r.check(); tot+=1
         if b: wrong.append((i,repr(k),b[:2]))
-      r.key('\x07\x07\x07q'); e=r.end(); left=os.listdir(C+'/Library/Caches/zm/projects'); bad+=len(wrong)+bool(e)+len(left)
+      r.key('\x07\x07\x07q'); e=r.end(); left=os.listdir(C+'/Library/Caches/inloop/projects'); bad+=len(wrong)+bool(e)+len(left)
       if wrong or e or left: print('address',end,apple,w,h,'wrong',wrong[:3],'exit',e,'left',left)
 
-# zm PATH, in a folder that is not in a repository.
+# inloop PATH, in a folder that is not in a repository.
 F=os.path.realpath(tempfile.mkdtemp()); os.mkdir(F+'/sub')
 open(F+'/README.md','w').write('# Notes \u65e5\u672c\n\nSome *words* and a \U0001f44d.\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n'+'More text to read here.\n\n'*40)
 open(F+'/b.txt','w').write(''.join(f'line {i}\t\u65e5\n' for i in range(90))); open(F+'/sub/c.go','w').write('package c\n')

@@ -38,7 +38,7 @@ const (
 	Looks      // how many there are
 )
 
-// colours are those of zm's theme.
+// colours are those of inloop's theme.
 type colours struct {
 	mermaid.Palette
 	canvas *image.Uniform
@@ -94,7 +94,7 @@ func drawPicture(src string, w int, cell Cell, look Look) *Drawing {
 // tryPicture also tells whether the picture had to shrink so much that it is
 // hard to read.
 func tryPicture(src string, w int, cell Cell, in colours) (p *Picture, small bool) {
-	svg, err := mermaid.Render(src, mermaid.WithCustomTheme("zm", in.Palette))
+	svg, err := mermaid.Render(src, mermaid.WithCustomTheme("inloop", in.Palette))
 	if err != nil || !drawable(svg) {
 		return nil, false
 	}
@@ -189,8 +189,8 @@ func paint(svg []byte, w int, cell Cell, canvas image.Image) (*Picture, error) {
 
 // These tell a hidden copy the size of a cell, and the look of the theme.
 const (
-	cellVar = "ZM_CELL"
-	lookVar = "ZM_LOOK"
+	cellVar = "INLOOP_CELL"
+	lookVar = "INLOOP_LOOK"
 )
 
 func (c Cell) env() string { return fmt.Sprintf("%s=%dx%d", cellVar, c.W, c.H) }

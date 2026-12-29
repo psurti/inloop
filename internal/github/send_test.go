@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"zm/internal/testrepo"
+	"github.com/psurti/inloop/internal/testrepo"
 )
 
 func TestReview(t *testing.T) {

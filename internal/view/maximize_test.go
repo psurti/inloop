@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"zm/internal/testrepo"
+	"github.com/psurti/inloop/internal/testrepo"
 )
 
 func maxRepo(t *testing.T) *testrepo.Repo {

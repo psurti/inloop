@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"zm/internal/testrepo"
+	"github.com/psurti/inloop/internal/testrepo"
 )
 
 func hub(t *testing.T) (h *testrepo.Hub, base, head string) {
@@ -93,7 +93,7 @@ func TestFetchFails(t *testing.T) {
 	// ssh asks for a password through the terminal, and must not find one.
 	ssh("if (: < /dev/tty) 2>/dev/null; then echo 'fatal: found a terminal' >&2; else echo 'fatal: found none' >&2; fi; exit 255\n")
 	fails("found none", "far", base, head)
-	// The reason comes after more output than zm keeps.
+	// The reason comes after more output than inloop keeps.
 	ssh("i=0; while [ $i -lt 1500 ]; do echo \"line $i\" >&2; i=$((i+1)); done; echo 'fatal: the reason' >&2; exit 255\n")
 	fails("the reason", "far", base, head)
 	defer func(d time.Duration) { stall = d }(stall)
@@ -186,7 +186,7 @@ func TestFetchPartialClone(t *testing.T) {
 	}
 	b, _ := os.ReadFile(log)
 	if n, _ := strconv.Atoi(strings.TrimSpace(string(b))); n == 0 || n == syscall.Getpgrp() {
-		t.Errorf("ssh ran in group %q, and zm in %d", b, syscall.Getpgrp())
+		t.Errorf("ssh ran in group %q, and inloop in %d", b, syscall.Getpgrp())
 	}
 }
 

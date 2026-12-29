@@ -5,9 +5,9 @@ import (
 
 	"github.com/clipperhouse/displaywidth"
 
-	"zm/internal/doc"
-	"zm/internal/merge"
-	"zm/internal/resolve"
+	"github.com/psurti/inloop/internal/doc"
+	"github.com/psurti/inloop/internal/merge"
+	"github.com/psurti/inloop/internal/resolve"
 )
 
 // name is a side's name, shortened for buttons and titles.
@@ -453,16 +453,16 @@ func (a *App) mergeHelp() []help {
 		{",  .", "take the left, the right side alone"}, {"<  >", "add the left, the right side"},
 		{"x  0", "swap the order, take the original"}, {"n  p", "next, previous undecided conflict"},
 		{"u  U", "undo, redo"}, {"o  Esc Enter", "correct the result in your editor"},
-		{"i", "confirm what zm is not sure about"},
+		{"i", "confirm what inloop is not sure about"},
 		{"w", "save progress, without staging"}, {"W", "mark the file resolved, and stage it"},
 		{"A", "start this file again"}, {"]  [", "next, previous conflicted file"},
 		{"}  {", "scroll the sides above the result"},
 		{"Left  Right, Ctrl+B Ctrl+F", "which text y copies"}, {"m, or drag", "start selecting lines"}, {"y  Esc w", "copy the selected lines"},
-		{"Y", "copy the path"}, {"t", "colours: tree-sitter or TextMate"}, {"T", "theme: dark, light or reader"}, {"r", "check for changes outside zm"},
+		{"Y", "copy the path"}, {"t", "colours: tree-sitter or TextMate"}, {"T", "theme: dark, light or reader"}, {"r", "check for changes outside inloop"},
 		{"q  Ctrl+G", "back to the diff view"},
 	}
 	if st := a.store(); st != nil {
-		h = append(h, help{"", ""}, help{"", "Files as they were before zm changed them, for 14 days:"}, help{"", tilde(st.Backups())})
+		h = append(h, help{"", ""}, help{"", "Files as they were before inloop changed them, for 14 days:"}, help{"", tilde(st.Backups())})
 	}
 	return h
 }

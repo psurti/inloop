@@ -5,8 +5,8 @@ import (
 
 	"github.com/clipperhouse/displaywidth"
 
-	"zm/internal/doc"
-	"zm/internal/page"
+	"github.com/psurti/inloop/internal/doc"
+	"github.com/psurti/inloop/internal/page"
 )
 
 // Mark says what a colour means, for terminals that show no colour.

@@ -6,7 +6,7 @@ import (
 	"os"
 	"strings"
 
-	"zm/internal/doc"
+	"github.com/psurti/inloop/internal/doc"
 )
 
 // Loaded is the result for one file: its text, or why there is none.

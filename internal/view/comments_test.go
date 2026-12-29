@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"zm/internal/github"
-	"zm/internal/testrepo"
+	"github.com/psurti/inloop/internal/github"
+	"github.com/psurti/inloop/internal/testrepo"
 )
 
 const dot = "\u25cf"
@@ -337,7 +337,7 @@ func TestCommentsFromNarrowSidebar(t *testing.T) {
 	}
 }
 
-// A line that zm does not have, and a file without text.
+// A line that inloop does not have, and a file without text.
 func TestCommentsWithoutAPlace(t *testing.T) {
 	d, h, _ := talked(t, 170, 40, func(h *testrepo.Hub) []map[string]any {
 		return []map[string]any{h.Thread("a.txt", 999, "ann:Far below")}
@@ -459,19 +459,19 @@ func TestCommentsElsewhere(t *testing.T) {
 	h, _, _ := pulls(t)
 	d := start(t, h.Mine.Dir, 170, 40)
 	for _, k := range []string{"C", "N", "P"} {
-		d.press(k).has("Comments are shown only in the pull requests of zm review")
+		d.press(k).has("Comments are shown only in the pull requests of inloop review")
 	}
 	if h.Asked() != "" {
 		t.Error("GitHub was asked")
 	}
 }
 
-// The first screen of zm review shows no document.
+// The first screen of inloop review shows no document.
 func TestCommentsBeforeOpening(t *testing.T) {
 	h, _, _ := pulls(t)
 	d := review(t, h.Mine.Dir, 170, 40)
 	for _, k := range []string{"C", "N", "P"} {
-		d.press(k).has("Comments are shown only in the pull requests of zm review")
+		d.press(k).has("Comments are shown only in the pull requests of inloop review")
 	}
 }
 
@@ -653,7 +653,7 @@ func TestCommentsOfClosedAndNewer(t *testing.T) {
 	for range 2 {
 		d.press("r").has("This pull request has been merged", "Comments: for a newer version")
 	}
-	d.press("N").has("which zm cannot show. The pull request has been merged")
+	d.press("N").has("which inloop cannot show. The pull request has been merged")
 	d.hasNot("Press r")
 
 	// It was reopened.

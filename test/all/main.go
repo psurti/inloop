@@ -1,9 +1,9 @@
-// all runs every test of zm, for "make test" and "make race".
+// all runs every test of inloop, for "make test" and "make race".
 //
 // The tests of internal/view and internal/git take most of the time, and mostly wait
 // for git commands. They set environment variables, so they cannot run side by side
 // in one process. This starts a process for each test instead, several at a time,
-// while go test runs the other packages. The tests that measure how quick zm is run
+// while go test runs the other packages. The tests that measure how quick inloop is run
 // at the end, one by one, so that the others do not slow them down.
 package main
 
@@ -27,17 +27,17 @@ import (
 )
 
 const (
-	view  = "zm/internal/view"
+	view  = "github.com/psurti/inloop/internal/view"
 	limit = "10m" // for one test, as go test has for a package
 )
 
 var (
-	split = []string{view, "zm/internal/git"}                  // these get a process for each test
-	quick = []string{"zm/internal/page", "zm/internal/colour"} // these measure time too
+	split = []string{view, "github.com/psurti/inloop/internal/git"}                                        // these get a process for each test
+	quick = []string{"github.com/psurti/inloop/internal/page", "github.com/psurti/inloop/internal/colour"} // these measure time too
 	// The longest tests of internal/view start first, so that none of them is left over at the end.
 	long = []string{"TestAnything0", "TestAnything1", "TestAnything2", "TestAnything3", "TestAnything4", "TestSendTrouble", "TestWriteTwice"}
-	// These tests of internal/view fail if zm is slow.
-	timed = []string{"TestLargePage", "TestReadingIsQuick", "TestLongLineWithATab", "TestLargeConflict", "TestReviewHangs", "TestBlameEndsWithZm"}
+	// These tests of internal/view fail if inloop is slow.
+	timed = []string{"TestLargePage", "TestReadingIsQuick", "TestLongLineWithATab", "TestLargeConflict", "TestReviewHangs", "TestBlameEndsWithInloop"}
 )
 
 // test is one test of a package in split.
@@ -80,7 +80,7 @@ func run(ctx context.Context, race bool, jobs int) error {
 		}
 	}
 
-	tmp, err := os.MkdirTemp("", "zm-tests-")
+	tmp, err := os.MkdirTemp("", "inloop-tests-")
 	if err != nil {
 		return err
 	}

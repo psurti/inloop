@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"zm/internal/doc"
+	"github.com/psurti/inloop/internal/doc"
 )
 
 func (a *App) copy(s, done string) {

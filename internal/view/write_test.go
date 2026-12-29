@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"zm/internal/draft"
-	"zm/internal/testrepo"
+	"github.com/psurti/inloop/internal/draft"
+	"github.com/psurti/inloop/internal/testrepo"
 )
 
 const ring = "\u25cb"
@@ -288,7 +288,7 @@ func TestWriteOtherSide(t *testing.T) {
 
 func TestWriteElsewhere(t *testing.T) {
 	h, _, _ := pulls(t)
-	start(t, h.Mine.Dir, 170, 40).refuses("only in the pull requests of zm review", "a")
+	start(t, h.Mine.Dir, 170, 40).refuses("only in the pull requests of inloop review", "a")
 	d := review(t, h.Mine.Dir, 170, 40)
 	d.press("enter").press("1", "enter").refuses("Press 3 for it", "a")
 }
@@ -499,7 +499,7 @@ func TestWriteSelected(t *testing.T) {
 	d.about(1, 29, 1, 30)
 }
 
-// Text that zm did not take in is found again, also in another version.
+// Text that inloop did not take in is found again, also in another version.
 func TestWriteLeftBehind(t *testing.T) {
 	d, h, _ := talked(t, 170, 40, none)
 	d.goTo("thirty")
@@ -537,7 +537,7 @@ func TestWriteLeftBehind(t *testing.T) {
 	}
 }
 
-// Two zm write at one place at once. Nothing is lost.
+// Two inloop write at one place at once. Nothing is lost.
 func TestWriteTwice(t *testing.T) {
 	d, h, _ := talked(t, 170, 40, none)
 	o := review(t, h.Mine.Dir, 170, 40)
@@ -612,7 +612,7 @@ func TestReplyMany(t *testing.T) {
 	d.press("N", "C", "a").has("Press 1 to 9", "only be answered on GitHub")
 }
 
-// Another zm moves a comment to other lines, with the same text.
+// Another inloop moves a comment to other lines, with the same text.
 func TestWriteMovedMeanwhile(t *testing.T) {
 	d, h, _ := talked(t, 170, 40, none)
 	d.goTo("thirty")

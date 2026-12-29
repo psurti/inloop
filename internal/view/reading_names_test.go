@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"zm/internal/testrepo"
+	"github.com/psurti/inloop/internal/testrepo"
 )
 
 // project is a folder with code and without a repository.
@@ -122,13 +122,13 @@ func TestNamesRefusedInAPath(t *testing.T) {
 	dir := project(t)
 	d := readAt(t, dir+"/README.md", 120, 24)
 	d.press("d").has("Move the cursor to a name in the code first")
-	d.press("v").put("text of", "text").press("d").has("zm has no code navigation for .md files")
+	d.press("v").put("text of", "text").press("d").has("inloop has no code navigation for .md files")
 	t.Setenv("HOME", dir)
 	put(t, dir+"/lib.go", lib)
 	d = readAt(t, dir+"/lib.go", 120, 24)
 	d.put("return deep", "deep").press("d").has("This file is in no project")
 	if d.ask != nil {
-		t.Error("zm asks all the same")
+		t.Error("inloop asks all the same")
 	}
 }
 

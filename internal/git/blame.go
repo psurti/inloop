@@ -10,7 +10,7 @@ import (
 	"syscall"
 	"time"
 
-	"zm/internal/doc"
+	"github.com/psurti/inloop/internal/doc"
 )
 
 // Subject is one version of a file, whose lines are to be explained.

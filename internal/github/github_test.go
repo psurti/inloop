@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"zm/internal/testrepo"
+	"github.com/psurti/inloop/internal/testrepo"
 )
 
 func client(t *testing.T) (*testrepo.Hub, *Client) {

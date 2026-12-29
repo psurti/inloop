@@ -98,7 +98,7 @@ type Store struct{ Dir string }
 const folder = "comments"
 
 // New gives the store for an address such as https://github.com/a/b/pull/1,
-// below zm's own folder.
+// below inloop's own folder.
 func New(support, address string) (*Store, error) {
 	if support == "" {
 		return nil, errors.New("there is no folder for them")
@@ -131,7 +131,7 @@ func (s *Store) List() (ds []*Draft, err error) {
 		}
 		p := filepath.Join(s.Dir, e.Name())
 		b, bad := os.ReadFile(p)
-		if errors.Is(bad, fs.ErrNotExist) { // dropped meanwhile by another zm
+		if errors.Is(bad, fs.ErrNotExist) { // dropped meanwhile by another inloop
 			continue
 		}
 		d := &Draft{}
@@ -174,7 +174,7 @@ func (s *Store) write(name string, b []byte) (err error) {
 	if err = os.MkdirAll(s.Dir, 0o700); err != nil {
 		return err
 	}
-	t, err := os.CreateTemp(s.Dir, ".zm-*") // only the user can read it
+	t, err := os.CreateTemp(s.Dir, ".inloop-*") // only the user can read it
 	if err != nil {
 		return err
 	}

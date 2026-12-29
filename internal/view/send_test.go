@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"zm/internal/draft"
-	"zm/internal/testrepo"
+	"github.com/psurti/inloop/internal/draft"
+	"github.com/psurti/inloop/internal/testrepo"
 )
 
 // drafted has a comment on lines, one on a file, and a reply.
@@ -139,7 +139,7 @@ func TestSendTrouble(t *testing.T) {
 						d.seen(h, "", 3)
 					}
 					h.Desk.Do(func(k *testrepo.Desk) { clear(k.Trouble) })
-					if d.press("S"); step == "start" && trouble == "lose" { // zm does not know that it is its own
+					if d.press("S"); step == "start" && trouble == "lose" { // inloop does not know that it is its own
 						d.has("You have an unfinished review").press("y")
 						d.seen(h, "", 3)
 						return
@@ -158,7 +158,7 @@ func TestSendTrouble(t *testing.T) {
 	}
 }
 
-// zm ends in the middle of sending.
+// inloop ends in the middle of sending.
 func TestSendQuit(t *testing.T) {
 	for _, step := range []string{"start", "reply", "file", "publish"} {
 		t.Run(step, func(t *testing.T) {
@@ -172,7 +172,7 @@ func TestSendQuit(t *testing.T) {
 			})
 			for _, k := range []string{"S", "a"} {
 				d.Key(k)
-				d.has("zm is sending")
+				d.has("inloop is sending")
 			}
 			if s := d.Close(); len(s) != 1 || !strings.Contains(s[0], "being sent") {
 				t.Errorf("%q", s)
@@ -217,7 +217,7 @@ func TestSendBlocked(t *testing.T) {
 	d.seen(h, "", 3)
 	desk(func(k *testrepo.Desk) {
 		if k.Reviews[0].State != "PENDING" {
-			t.Error("zm removed it")
+			t.Error("inloop removed it")
 		}
 		k.Reviews[0].State = "DELETED"
 	})
@@ -250,16 +250,16 @@ func TestSendBlocked(t *testing.T) {
 	desk(func(k *testrepo.Desk) { k.Head = head })
 	d.press("S").has("y sends")
 
-	// Another zm is sending.
+	// Another inloop is sending.
 	unlock, err := draft.Lock(support(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	d.press("y").has("another zm is sending")
+	d.press("y").has("another inloop is sending")
 	unlock()
 	d.seen(h, "", 3)
 
-	// Another zm changes one while the list is open.
+	// Another inloop changes one while the list is open.
 	o := review(t, h.Mine.Dir, 170, 40)
 	o.press("enter")
 	d.press("S").has("y sends")
@@ -368,7 +368,7 @@ func TestListScrolls(t *testing.T) {
 
 func TestSendElsewhere(t *testing.T) {
 	h, _, _ := pulls(t)
-	start(t, h.Mine.Dir, 170, 40).refuses("only in the pull requests of zm review", "S")
+	start(t, h.Mine.Dir, 170, 40).refuses("only in the pull requests of inloop review", "S")
 	d := review(t, h.Mine.Dir, 170, 40)
 	d.press("enter").refuses("no comments to send", "S")
 	d.press("1", "enter").refuses("Press 3 for it", "S")
@@ -505,7 +505,7 @@ func TestSendUnreadable(t *testing.T) {
 	d.seen(h, "big.txt:RIGHT:15 moves\n", 0)
 }
 
-// Another zm sends the same comments just after the user has confirmed.
+// Another inloop sends the same comments just after the user has confirmed.
 func TestSendTwice(t *testing.T) {
 	d, h, _ := drafted(t, 170, 40)
 	o := review(t, h.Mine.Dir, 170, 40)

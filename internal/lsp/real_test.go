@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// The servers that are installed answer as zm expects. The others are skipped.
+// The servers that are installed answer as inloop expects. The others are skipped.
 func TestRealServers(t *testing.T) {
 	if testing.Short() {
 		t.Skip("slow")

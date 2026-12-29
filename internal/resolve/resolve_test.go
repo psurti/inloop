@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"zm/internal/git"
-	"zm/internal/merge"
-	"zm/internal/testrepo"
+	"github.com/psurti/inloop/internal/git"
+	"github.com/psurti/inloop/internal/merge"
+	"github.com/psurti/inloop/internal/testrepo"
 )
 
 type bench struct {
@@ -465,7 +465,7 @@ func TestLeftToTheShell(t *testing.T) {
 	}
 }
 
-// Whatever happens outside zm between any two steps, zm writes nothing over it.
+// Whatever happens outside inloop between any two steps, inloop writes nothing over it.
 func TestOutsideChanges(t *testing.T) {
 	for name, change := range map[string]func(b *bench){
 		"file":    func(b *bench) { b.Write("f", "from another program\n") },
@@ -577,7 +577,7 @@ func TestStoppedHalfway(t *testing.T) {
 			if now != old && now != result {
 				t.Fatalf("half written: %q", now)
 			}
-			if s := b.Git("status", "--porcelain"); strings.Contains(s, "zm") {
+			if s := b.Git("status", "--porcelain"); strings.Contains(s, "inloop") {
 				t.Errorf("something is left in the working folder: %s", s)
 			}
 			ds := b.store.Drafts()
@@ -637,9 +637,25 @@ func TestPrivateAndSwept(t *testing.T) {
 	}
 	past := time.Now().Add(-15 * 24 * time.Hour)
 	os.Chtimes(f.Backup, past, past)
+	// What an interrupted write left in git's folder goes after an hour, also if
+	// the program was still called zm.
+	for _, n := range []string{".inloop-1", ".zm-1", ".inloop-new", ".zm-new", "zm-1"} {
+		p := filepath.Join(b.repo.Dir, n)
+		if err := os.WriteFile(p, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasSuffix(n, "new") {
+			os.Chtimes(p, past, past)
+		}
+	}
 	b.store.Sweep(b.repo.Dir)
 	if _, err := os.Stat(f.Backup); err == nil {
 		t.Error("an old backup is left")
+	}
+	for n, stays := range map[string]bool{".inloop-1": false, ".zm-1": false, ".inloop-new": true, ".zm-new": true, "zm-1": true} {
+		if _, err := os.Stat(filepath.Join(b.repo.Dir, n)); (err == nil) != stays {
+			t.Errorf("%s: %v", n, err)
+		}
 	}
 }
 

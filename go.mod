@@ -1,4 +1,4 @@
-module zm
+module github.com/psurti/inloop
 
 go 1.27.5
 

@@ -1,4 +1,4 @@
-// Package colour turns source text into ranges with a class from zm's own
+// Package colour turns source text into ranges with a class from inloop's own
 // short list. Two engines do the work, and either can be replaced here.
 package colour
 
@@ -13,7 +13,7 @@ import (
 	tm "github.com/eugenioenko/textmate-go"
 	tmg "github.com/eugenioenko/textmate-go/grammars"
 
-	"zm/internal/doc"
+	"github.com/psurti/inloop/internal/doc"
 )
 
 type Engine uint8
@@ -181,7 +181,7 @@ func (c *Colourer) textMate(path, src string) (out []span) {
 		r := g.TokenizeLineWithOptions(t, st, tm.TokenizeOptions{TimeLimit: left})
 		st = r.RuleStack
 		bo, ri := 0, 0
-		pos := func(n int) int { // the engine counts characters, zm bytes
+		pos := func(n int) int { // the engine counts characters, inloop bytes
 			for ri < n && bo < len(t) {
 				bo++
 				for bo < len(t) && t[bo]&0xc0 == 0x80 {

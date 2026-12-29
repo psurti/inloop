@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"zm/internal/doc"
-	"zm/internal/git"
-	"zm/internal/lsp"
-	"zm/internal/testrepo"
+	"github.com/psurti/inloop/internal/doc"
+	"github.com/psurti/inloop/internal/git"
+	"github.com/psurti/inloop/internal/lsp"
+	"github.com/psurti/inloop/internal/testrepo"
 )
 
 // bottom is what the bottom line says beside the key hints.
@@ -35,7 +35,7 @@ func (d *driver) credited(what, want string) {
 	}
 }
 
-// whole starts zm with full files, so that every line is there.
+// whole starts inloop with full files, so that every line is there.
 func whole(t *testing.T, dir string, w, h int, words ...string) *driver {
 	t.Helper()
 	return start(t, dir, w, h, words...).press("f")
@@ -266,7 +266,7 @@ func TestBlameIsAskedOnce(t *testing.T) {
 	}
 	os.Remove(fail)
 
-	// Something else is opened, or zm ends, while git works.
+	// Something else is opened, or inloop ends, while git works.
 	os.WriteFile(hang, nil, 0o644)
 	d.Key("r")
 	wait(d, 3)
@@ -276,7 +276,7 @@ func TestBlameIsAskedOnce(t *testing.T) {
 	d.press("1", "enter")
 }
 
-func TestBlameEndsWithZm(t *testing.T) {
+func TestBlameEndsWithInloop(t *testing.T) {
 	g := story(t)
 	g.Write("a.txt", numbered(30, "10=ten", "14=loose"))
 	bin, real := t.TempDir(), g.Git("--exec-path")+"/git"
@@ -358,7 +358,7 @@ func logged(t *testing.T, g *testrepo.Repo) (read func() string) {
 	os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\ncase \"$*\" in *--porcelain*--no-textconv*)\n trap 'sleep 0.1; printf \">\" >>\"'"+log+"'\"; exit 1' TERM\n"+
 		" if p=$(cat '"+bin+"/last' 2>/dev/null) && kill -0 $p 2>/dev/null; then printf '!' >>'"+log+"'; fi\n echo $$ >'"+bin+"/last'\n printf '<' >>'"+log+"'\n if [ -e '"+bin+"/slow' ]; then sleep 5 & wait; fi\n '"+real+"' \"$@\"; s=$?; printf '>' >>'"+log+"'; exit $s ;;\nesac\nexec '"+real+"' \"$@\"\n"), 0o755)
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
-	t.Setenv("ZM_TEST_SLOW", filepath.Join(bin, "slow"))
+	t.Setenv("INLOOP_TEST_SLOW", filepath.Join(bin, "slow"))
 	return func() string { b, _ := os.ReadFile(log); return string(b) }
 }
 
@@ -406,7 +406,7 @@ func TestOneBlameAtATime(t *testing.T) {
 	g := waves(t)
 	d := whole(t, g.Dir, 170, 30)
 	log := logged(t, g)
-	slow := os.Getenv("ZM_TEST_SLOW")
+	slow := os.Getenv("INLOOP_TEST_SLOW")
 	os.WriteFile(slow, nil, 0o644)
 	d.Key("home")
 	n := 0
@@ -451,7 +451,7 @@ func TestBlameOfRenamedFiles(t *testing.T) {
 		g.Git("add", "-A")
 		g.Write("b.txt", numbered(30, "10=ten", "20=twenty"))
 		d := whole(t, g.Dir, 170, 100)
-		g.Git("reset", "-q") // zm still shows what was staged
+		g.Git("reset", "-q") // inloop still shows what was staged
 		d.credits("line 13", "first", "ten", "Not committed yet")
 		d.goTo("twenty")
 		d.settle()

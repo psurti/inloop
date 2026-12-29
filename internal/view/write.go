@@ -6,9 +6,9 @@ import (
 	"strings"
 	"time"
 
-	"zm/internal/doc"
-	"zm/internal/draft"
-	"zm/internal/github"
+	"github.com/psurti/inloop/internal/doc"
+	"github.com/psurti/inloop/internal/draft"
+	"github.com/psurti/inloop/internal/github"
 )
 
 // drafting is what the user has written on a pull request and not sent. A
@@ -467,7 +467,7 @@ func (a *App) answerTo(t *github.Thread) {
 }
 
 // writeIn opens the text of a draft in the user's editor, and keeps what comes
-// back. same finds text for the same place that zm did not take in. With moved,
+// back. same finds text for the same place that inloop did not take in. With moved,
 // the draft is on other lines than before. With show, the comments on the line
 // are shown again afterwards.
 func (a *App) writeIn(d draft.Draft, same func(*draft.Draft) bool, moved, show bool) {
@@ -489,7 +489,7 @@ func (a *App) writeIn(d draft.Draft, same func(*draft.Draft) bool, moved, show b
 			}
 			if err != nil {
 				a.writing = false
-				a.msg = "zm cannot keep comments here: " + err.Error()
+				a.msg = "inloop cannot keep comments here: " + err.Error()
 				return
 			}
 			if moved {
@@ -540,7 +540,7 @@ func (a *App) written(s *draft.Store, w *draft.Writing, failed error, moved, fas
 		return "Nothing has changed"
 	}
 	say := "Kept on this computer. It is not sent"
-	if d.ID != "" { // another zm can have changed, dropped or sent it meanwhile
+	if d.ID != "" { // another inloop can have changed, dropped or sent it meanwhile
 		unchanged, err := s.Unchanged(&d)
 		if err != nil {
 			return "The comment could not be stored: " + err.Error() + ". Its text is in " + w.Path
@@ -572,7 +572,7 @@ func (a *App) written(s *draft.Store, w *draft.Writing, failed error, moved, fas
 	return say
 }
 
-// leftBehind mentions text that zm did not take in, such as after a crash. a
+// leftBehind mentions text that inloop did not take in, such as after a crash. a
 // at its place opens it, but the place can be gone.
 func (a *App) leftBehind(d *document) {
 	s, err := draft.New(a.hooks.Support, d.pull.URL)

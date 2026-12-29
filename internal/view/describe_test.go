@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"zm/internal/page"
-	"zm/internal/testrepo"
+	"github.com/psurti/inloop/internal/page"
+	"github.com/psurti/inloop/internal/testrepo"
 )
 
 // about is an invented description with HTML in it.
@@ -495,7 +495,7 @@ func TestDescriptionWhilePreparing(t *testing.T) {
 		d.Key("enter")
 		d.until("it is open", func() bool { return strings.Contains(d.screen(), "Preparing the page") })
 		d.hasNot("<details>")
-		return d // its page counts only when zm works again
+		return d // its page counts only when inloop works again
 	}
 	d := open()
 	for d.Key("home"); !strings.Contains(d.here(), "Preparing"); d.Key("down") {

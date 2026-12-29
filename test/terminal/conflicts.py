@@ -1,8 +1,8 @@
 """Compares the conflict screen with what a terminal shows, in repositories made for it.
-usage: go build -tags zmdebug -o zm-debug . && python3 test/terminal/conflicts.py [show]
+usage: go build -tags inloopdebug -o inloop-debug . && python3 test/terminal/conflicts.py [show]
 """
 import random,subprocess,sys
-from zm import *
+from inloop import *
 random.seed(11); tot=bad=starts=0; made=0
 def text(who,n):
     s='package main\n\nfunc main() {\n\tprintln("%s")\n}\n\n'%who
@@ -35,7 +35,7 @@ for apple in (True,False):
     for i in range(80):
       k=random.choice(keys); log.append(k); log=log[-9:]
       try: r.key(k,.05); quit='\x1b[?1049l' in r.raw[-400:].decode('utf8','replace') and k=='q'
-      except OSError: quit=True # q in the diff view ended zm
+      except OSError: quit=True # q in the diff view ended inloop
       if quit:
         os.waitpid(r.pid,0)
         os.close(r.fd); starts+=1; r=Z(conflicted(),w,h,apple,dict(GIT_EDITOR=ed)); r.ready(); r.key('R',.3); log.append('start')

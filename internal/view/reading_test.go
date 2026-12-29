@@ -13,14 +13,14 @@ import (
 	"testing"
 	"time"
 
-	"zm/internal/colour"
-	"zm/internal/doc"
-	"zm/internal/files"
-	"zm/internal/page"
-	"zm/internal/testrepo"
+	"github.com/psurti/inloop/internal/colour"
+	"github.com/psurti/inloop/internal/doc"
+	"github.com/psurti/inloop/internal/files"
+	"github.com/psurti/inloop/internal/page"
+	"github.com/psurti/inloop/internal/testrepo"
 )
 
-// readAt opens zm on a path, as "zm PATH" does. It has no repository.
+// readAt opens inloop on a path, as "inloop PATH" does. It has no repository.
 func readAt(t testing.TB, path string, w, h int) *driver {
 	t.Helper()
 	d := beginRead(t, path, w, h)

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"zm/internal/testrepo"
+	"github.com/psurti/inloop/internal/testrepo"
 )
 
 // TestLargePage measures key presses on a page of almost 5 MB. The limit is

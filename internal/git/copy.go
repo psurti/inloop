@@ -14,17 +14,17 @@ import (
 	"time"
 )
 
-// A hidden copy is a repository of zm's own, for a project of which the user has
+// A hidden copy is a repository of inloop's own, for a project of which the user has
 // no clone. It has no branches and no files, only what is downloaded: at first
 // two commits of a pull request without their history, then the history without
 // the contents of files, and old contents when something needs them. Its folder
-// is named zm-copy-PROCESS-RANDOM, after the process that uses it, and holds:
+// is named inloop-copy-PROCESS-RANDOM, after the process that uses it, and holds:
 //
 //	copy/NAME    the repository
 //	worktrees    its temporary worktrees, with a record beside each
 //	ready        made last. Without it, nobody has used the copy yet
 //
-// The folder goes when zm ends, unless it holds work of the user.
+// The folder goes when inloop ends, unless it holds work of the user.
 
 // Strays are the variables that would lead git from a hidden copy to another
 // repository, or its settings to another file.
@@ -34,9 +34,9 @@ var Strays = []string{
 }
 
 const (
-	kept  = "refs/zm/" // what zm itself keeps in a hidden copy
-	ours  = "zm-copy-" // the start of its folder's name, which nobody else uses
-	going = "gone-"    // comes before that while the folder is being deleted
+	kept  = "refs/inloop/" // what inloop itself keeps in a hidden copy
+	ours  = "inloop-copy-" // the start of its folder's name, which nobody else uses
+	going = "gone-"        // comes before that while the folder is being deleted
 )
 
 var copyName = regexp.MustCompile(`^(` + going + `)?` + ours + `([0-9]+)-[0-9]+$`)
@@ -252,11 +252,11 @@ func (r *Repo) keep(ids []string) error {
 	return nil
 }
 
-// treeName is that of the folder around a worktree of zm: process, commit and a
+// treeName is that of the folder around a worktree of inloop: process, commit and a
 // random part.
 var treeName = regexp.MustCompile(`^[0-9]+-[0-9a-f]+-[0-9]+$`)
 
-// made tells whether zm itself made a worktree of a hidden copy. The user can
+// made tells whether inloop itself made a worktree of a hidden copy. The user can
 // add others anywhere, also beside it.
 func (r *Repo) made(tree string) bool {
 	own := filepath.Dir(tree)
@@ -290,7 +290,7 @@ func (r *Repo) added() (bool, error) {
 	}{
 		{r.folder, is("copy", "worktrees", "ready")},
 		{filepath.Dir(r.Top), is(name)},
-		{r.Top, is(".git")}, // zm checks nothing out there
+		{r.Top, is(".git")}, // inloop checks nothing out there
 		{r.Trees(), func(n string) bool { return treeName.MatchString(strings.TrimSuffix(n, ".status")) }},
 	} {
 		if found, err := others(x.dir, x.expected); found || err != nil {
@@ -313,7 +313,7 @@ func (r *Repo) added() (bool, error) {
 }
 
 // inUse tells whether a hidden copy holds work of the user: a stash, a branch,
-// a worktree that Drop has kept or that zm did not make, anything else that git
+// a worktree that Drop has kept or that inloop did not make, anything else that git
 // has stored, or other files. In doubt it does.
 func (r *Repo) inUse() (bool, error) {
 	out, err := r.git("for-each-ref", "--format=%(refname)")
@@ -378,7 +378,7 @@ func (r *Repo) RemoveCopy() (left string, err error) {
 }
 
 // discard deletes the folder of a hidden copy. Its new name lets a later start
-// of zm finish the work. left is as for RemoveCopy.
+// of inloop finish the work. left is as for RemoveCopy.
 func discard(folder string) (left string, err error) {
 	below, name := filepath.Split(folder)
 	if !strings.HasPrefix(name, going) {
@@ -451,7 +451,7 @@ func same(a, b string) bool {
 	return err == nil && os.SameFile(x, y)
 }
 
-// record is the file that says how a worktree that zm made was at first.
+// record is the file that says how a worktree that inloop made was at first.
 // Without it, the worktree holds no work: its checkout never ended, or Drop had
 // already found none.
 func record(tree string) string { return filepath.Dir(tree) + ".status" }

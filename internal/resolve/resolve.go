@@ -1,5 +1,5 @@
 // Package resolve opens conflicted files and writes their results. It is the
-// only part of zm that changes a repository: one file, and its index entry.
+// only part of inloop that changes a repository: one file, and its index entry.
 package resolve
 
 import (
@@ -13,9 +13,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"zm/internal/doc"
-	"zm/internal/git"
-	"zm/internal/merge"
+	"github.com/psurti/inloop/internal/doc"
+	"github.com/psurti/inloop/internal/git"
+	"github.com/psurti/inloop/internal/merge"
 )
 
 // Kind says how a conflict can be resolved.
@@ -24,7 +24,7 @@ type Kind uint8
 const (
 	Lines Kind = iota // conflict by conflict
 	Whole             // one complete version, or no file
-	Shell             // zm only explains it
+	Shell             // inloop only explains it
 )
 
 // Option is a choice for a whole file.
@@ -50,21 +50,21 @@ type File struct {
 	repo   *git.Repo
 	store  *Store
 	record string
-	bytes  []byte // the working file as zm last read or wrote it
+	bytes  []byte // the working file as inloop last read or wrote it
 	exists bool
-	mine   bool // zm wrote these bytes
+	mine   bool // inloop wrote these bytes
 }
 
 var (
 	// ErrGone means that git no longer records a conflict for the file.
 	ErrGone = errors.New("git records no conflict for this file")
-	// ErrOutside means that something changed outside zm. Nothing was written.
-	ErrOutside = errors.New("changed outside zm")
+	// ErrOutside means that something changed outside inloop. Nothing was written.
+	ErrOutside = errors.New("changed outside inloop")
 	// ErrNotStaged means that the file was written, but git could not stage it.
 	ErrNotStaged = errors.New("the file is written, but not staged")
 )
 
-// step is replaced by tests that stop zm halfway.
+// step is replaced by tests that stop inloop halfway.
 var step = func(string) {}
 
 func pointer(b []byte) bool {
@@ -252,7 +252,7 @@ func (f *File) explain(c *git.Conflict, n int) {
 	if kind == "" && n == 1 {
 		kind = "git records only one version of this path, for example because the two sides renamed a file differently, or one has a folder with this name"
 	}
-	f.Facts = append([]string{kind + ". zm cannot resolve it", "Resolve it in the shell. git status shows the paths"}, f.Facts...)
+	f.Facts = append([]string{kind + ". inloop cannot resolve it", "Resolve it in the shell. git status shows the paths"}, f.Facts...)
 }
 
 // working reads the file that is about to be replaced.
@@ -269,7 +269,7 @@ func (f *File) working() ([]byte, bool, error) {
 		return nil, false, err
 	}
 	if !i.Mode().IsRegular() {
-		return nil, false, errors.New("the working file is not an ordinary file, so zm does not write it")
+		return nil, false, errors.New("the working file is not an ordinary file, so inloop does not write it")
 	}
 	b, err := os.ReadFile(p)
 	return b, true, err
@@ -286,7 +286,7 @@ func (f *File) same() error {
 	return nil
 }
 
-// Check tells whether the file, git's record or the operation changed since zm
+// Check tells whether the file, git's record or the operation changed since inloop
 // read them.
 func (f *File) Check() error {
 	r, err := f.repo.Record(f.Path)
@@ -385,7 +385,7 @@ func (f *File) Resolve(choice int) error {
 			return err
 		}
 	default:
-		return errors.New("zm cannot resolve this conflict")
+		return errors.New("inloop cannot resolve this conflict")
 	}
 	if o != nil && o.Delete {
 		if f.exists && !f.mine {
@@ -415,7 +415,7 @@ func (f *File) Resolve(choice int) error {
 	return f.store.Drop(f.Path)
 }
 
-// SaveCopy writes the result to a file of its own, for when zm must not write
+// SaveCopy writes the result to a file of its own, for when inloop must not write
 // the working file.
 func (f *File) SaveCopy() (string, error) {
 	p := filepath.Join(f.store.backups, time.Now().Format("2006-01-02")+" "+hash(f.Session.Text())+" result "+filepath.Base(f.Path))

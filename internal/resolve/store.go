@@ -11,7 +11,7 @@ import (
 	"sort"
 	"time"
 
-	"zm/internal/merge"
+	"github.com/psurti/inloop/internal/merge"
 )
 
 // keep is how long backups and private copies stay.
@@ -46,7 +46,7 @@ func put(path string, b []byte) error {
 // replace writes a temporary file in dir and renames it. last is checked just
 // before the rename.
 func replace(dir, path string, b []byte, perm fs.FileMode, last func() error) (err error) {
-	t, err := os.CreateTemp(dir, ".zm-*")
+	t, err := os.CreateTemp(dir, ".inloop-*")
 	if err != nil {
 		return err
 	}
@@ -77,7 +77,7 @@ func replace(dir, path string, b []byte, perm fs.FileMode, last func() error) (e
 	return os.Rename(t.Name(), path)
 }
 
-// backup saves bytes that zm is about to replace.
+// backup saves bytes that inloop is about to replace.
 func (s *Store) backup(path string, b []byte) (string, error) {
 	p := filepath.Join(s.backups, time.Now().Format("2006-01-02")+" "+hash(path+"\x00"+string(b))+" "+filepath.Base(path))
 	if _, err := os.Stat(p); err == nil {
@@ -110,7 +110,9 @@ func (s *Store) Forget(p string) {
 // Sweep deletes what is older than 14 days, for every working folder, and what
 // an interrupted write left in git's own folder.
 func (s *Store) Sweep(gitDir string) {
-	left, _ := filepath.Glob(filepath.Join(gitDir, ".zm-*"))
+	left, _ := filepath.Glob(filepath.Join(gitDir, ".inloop-*"))
+	older, _ := filepath.Glob(filepath.Join(gitDir, ".zm-*")) // from when inloop was called zm
+	left = append(left, older...)
 	for _, p := range left {
 		if i, err := os.Lstat(p); err == nil && time.Since(i.ModTime()) > time.Hour {
 			os.Remove(p)

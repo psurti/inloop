@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"zm/internal/doc"
+	"github.com/psurti/inloop/internal/doc"
 )
 
 // Conflict is what git's index holds about one conflicted file. The versions
@@ -76,7 +76,7 @@ func (r *Repo) Filtered(id, path string) ([]byte, error) {
 // MergeFile merges three texts as git does. The style is "", "--diff3" or
 // "--zdiff3".
 func (r *Repo) MergeFile(v [3][]byte, marker int, style string, left, right string) ([]byte, error) {
-	d, err := os.MkdirTemp("", "zm-")
+	d, err := os.MkdirTemp("", "inloop-")
 	if err != nil {
 		return nil, err
 	}
@@ -101,7 +101,7 @@ func (r *Repo) MergeFile(v [3][]byte, marker int, style string, left, right stri
 }
 
 // Record is a fingerprint of the conflict and of the operation in progress. It
-// changes when either is changed outside zm.
+// changes when either is changed outside inloop.
 func (r *Repo) Record(path string) (string, error) {
 	out, err := r.git("ls-files", "-u", "-z", "--full-name", "--", literal(path))
 	if err != nil {

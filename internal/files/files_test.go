@@ -9,7 +9,7 @@ import (
 	"syscall"
 	"testing"
 
-	"zm/internal/doc"
+	"github.com/psurti/inloop/internal/doc"
 )
 
 func write(t *testing.T, path, text string) string {

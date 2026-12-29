@@ -5,7 +5,7 @@ import (
 	"os"
 	"testing"
 
-	"zm/internal/testrepo"
+	"github.com/psurti/inloop/internal/testrepo"
 )
 
 // A repository around the file must not choose the program.

@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"zm/internal/doc"
-	"zm/internal/testrepo"
+	"github.com/psurti/inloop/internal/doc"
+	"github.com/psurti/inloop/internal/testrepo"
 )
 
 func compared(t testing.TB, r *Repo, words ...string) *Comparison {

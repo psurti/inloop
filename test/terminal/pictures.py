@@ -1,10 +1,10 @@
 """Checks where pictures are in a simulated iTerm2, on the Markdown files of repositories.
-usage: go build -tags zmdebug -o zm-debug . && python3 test/terminal/pictures.py [REPOSITORY...]
+usage: go build -tags inloopdebug -o inloop-debug . && python3 test/terminal/pictures.py [REPOSITORY...]
 Without a repository it makes one.
 """
 import base64,random,subprocess,sys
 import vt as V
-from zm import *
+from inloop import *
 class PT(V.VT):
     """Knows which cell shows which part of which picture."""
     def __init__(s,*a): super().__init__(*a); s.kit={}; s.data={}
@@ -29,7 +29,7 @@ class PT(V.VT):
             for j in range(h):
                 for i in range(w): out[y+j,x+i]=(int(a['i']),int(a['x'])//cw+i,int(a['y'])//ch+j)
         return out
-import zm as M
+import inloop as M
 M.VT=PT
 class ZP(Z):
     def __init__(s,*a): super().__init__(*a,env={'TERM_PROGRAM_VERSION':'3.7.10','TMUX':''})
@@ -51,7 +51,7 @@ def sample():
     """A repository with new Markdown files that have diagrams."""
     d=os.path.join(S,'sample'); os.mkdir(d); subprocess.run(['git','init','-q',d],check=True)
     flow='```mermaid\nflowchart TD\n  A[Start] --> B{Ready?}\n  B -->|yes| C[Go]\n  B -->|no| A\n  C --> D[End]\n```\n'
-    seq='```mermaid\nsequenceDiagram\n  User->>zm: Press v\n  zm->>Copy: Draw\n  Copy-->>zm: Picture\n```\n'
+    seq='```mermaid\nsequenceDiagram\n  User->>inloop: Press v\n  inloop->>Copy: Draw\n  Copy-->>inloop: Picture\n```\n'
     wide='```mermaid\nflowchart LR\n'+''.join(f'  a{i}[Station number {i}] --> a{i+1}[Station number {i+1}]\n' for i in range(12))+'```\n'
     text='```mermaid\nflowchart LR\n  A[\u65e5\u672c] --> B[ok]\n```\n'
     for n,b in (('a.md',(flow,seq)),('b.md',(wide,text,flow)),('c.md',(seq,seq))):

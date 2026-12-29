@@ -6,9 +6,9 @@ import (
 	"sort"
 	"sync"
 
-	"zm/internal/colour"
-	"zm/internal/doc"
-	"zm/internal/page"
+	"github.com/psurti/inloop/internal/colour"
+	"github.com/psurti/inloop/internal/doc"
+	"github.com/psurti/inloop/internal/page"
 )
 
 // file is a changed file with everything the view keeps about it.

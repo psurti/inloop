@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"zm/internal/testrepo"
+	"github.com/psurti/inloop/internal/testrepo"
 )
 
 // char gives the character in the cell of the terminal's cursor, or "" if it
@@ -399,7 +399,7 @@ func TestOpenAtTheCursor(t *testing.T) {
 	d.press("x")
 	open("", 2)
 	d.press("x")
-	g.Write("a.txt", "new\na\n\tl\u00f6ad(name) x\nz\n") // since zm read it
+	g.Write("a.txt", "new\na\n\tl\u00f6ad(name) x\nz\n") // since inloop read it
 	open("\tl\u00f6ad(", 3)
 	g.Write("a.txt", "new\na\n\tl\u00f6ad(other)\nz\n")
 	d.press("o")

@@ -13,7 +13,7 @@ import (
 	"strings"
 	"syscall"
 
-	"zm/internal/doc"
+	"github.com/psurti/inloop/internal/doc"
 )
 
 // Target is what the user named. Its folder is the real one, without links.
@@ -66,7 +66,7 @@ func find(path string) (Target, error) {
 	fail := func(err error) (Target, error) { return Target{}, fmt.Errorf("%s: %w", path, reason(err)) }
 	h, i, err := open(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return Target{}, fmt.Errorf("%s: %w. To compare revisions, use zm -r", path, errMissing)
+		return Target{}, fmt.Errorf("%s: %w. To compare revisions, use inloop -r", path, errMissing)
 	}
 	if err != nil {
 		return fail(err)

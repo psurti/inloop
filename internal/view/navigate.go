@@ -11,11 +11,11 @@ import (
 	"sync"
 	"syscall"
 
-	"zm/internal/colour"
-	"zm/internal/doc"
-	"zm/internal/git"
-	"zm/internal/github"
-	"zm/internal/lsp"
+	"github.com/psurti/inloop/internal/colour"
+	"github.com/psurti/inloop/internal/doc"
+	"github.com/psurti/inloop/internal/git"
+	"github.com/psurti/inloop/internal/github"
+	"github.com/psurti/inloop/internal/lsp"
 )
 
 // Navigation follows names through the code: to where they are defined, and to
@@ -214,7 +214,7 @@ func (a *App) folder(ctx context.Context, s *site, say func(string)) (string, er
 		trees = a.repo.Trees()
 	}
 	if trees == "" {
-		return "", errors.New("zm found no folder for a temporary worktree")
+		return "", errors.New("inloop found no folder for a temporary worktree")
 	}
 	say("Checking out the files in a temporary worktree")
 	if !a.repo.Hidden() { // the next search needs it too, so it goes on
@@ -343,7 +343,7 @@ func (a *App) look(k lsp.Kind) {
 		}
 		i := sameName(now, text[from:to], from)
 		if i < 0 {
-			a.msg = "The new text does not have " + text[from:to] + " on this line. zm follows only names in the new text"
+			a.msg = "The new text does not have " + text[from:to] + " on this line. inloop follows only names in the new text"
 			return
 		}
 		line = f.text.Number(r.unit, 1)
@@ -369,7 +369,7 @@ func (a *App) look(k lsp.Kind) {
 			yes: func() { s.consent.given = true; a.start(q) }}
 		return
 	}
-	if s.dir != "" && !s.consent.given && !lsp.Here(s.dir) { // plain zm does not ask there either
+	if s.dir != "" && !s.consent.given && !lsp.Here(s.dir) { // plain inloop does not ask there either
 		a.ask = &prompt{text: "Start " + server.Name + "? Enter: yes, Esc: no. It may run code from " + homely(s.dir),
 			yes: func() { s.consent.given = true; a.start(q) }}
 		return
@@ -848,7 +848,7 @@ func (a *App) dropTrees() (notes []string) {
 		s.servers.Close()
 	}
 	for _, s := range a.sites {
-		if !s.mu.TryLock() { // git hangs, and will be ended with zm
+		if !s.mu.TryLock() { // git hangs, and will be ended with inloop
 			continue
 		}
 		if t := s.tree; t != nil {

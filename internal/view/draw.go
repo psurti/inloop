@@ -840,7 +840,7 @@ func (a *App) helpLines() []help {
 	if a.reading() {
 		return a.readingHelp(move)
 	}
-	third := "the comparison of inloop -r"
+	third := "the comparison of inloop show"
 	if a.repo.Paired() {
 		third = "to the comparison"
 	}

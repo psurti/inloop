@@ -66,7 +66,7 @@ func find(path string) (Target, error) {
 	fail := func(err error) (Target, error) { return Target{}, fmt.Errorf("%s: %w", path, reason(err)) }
 	h, i, err := open(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return Target{}, fmt.Errorf("%s: %w. To compare revisions, use inloop -r", path, errMissing)
+		return Target{}, fmt.Errorf("%s: %w. To compare revisions, use inloop show", path, errMissing)
 	}
 	if err != nil {
 		return fail(err)

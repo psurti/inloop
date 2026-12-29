@@ -55,7 +55,7 @@ func support(t testing.TB) string {
 	return supports[t]
 }
 
-// start opens inloop. With words, it is started as with -r.
+// start opens inloop. With words, it is started as with show.
 func start(t testing.TB, dir string, w, h int, words ...string) *driver {
 	t.Helper()
 	d := begin(t, dir, w, h, words...)

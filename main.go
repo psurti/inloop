@@ -30,20 +30,26 @@ import (
 const usage = `inloop shows the uncommitted changes and the commits of the git repository in
 the current folder. It changes a file only when you resolve its merge conflicts.
 
-usage: inloop                                    uncommitted changes and history
-       inloop -r REVISION [-- PATH...]           a commit and the working files
-       inloop -r REVISION REVISION [-- PATH...]  two commits
-       inloop review [ADDRESS]                   open pull requests on GitHub
-       inloop diff OLD NEW [NAME]                two files, or two folders
-       inloop PATH                               a file, or files of a folder
-       inloop FILE:LINE[:COLUMN]                 a file at a line
+usage: inloop                                      uncommitted changes and history
+       inloop show REVISION [-- PATH...]           a commit and the working files
+       inloop show REVISION REVISION [-- PATH...]  two commits
+       inloop review [ADDRESS]                     open pull requests on GitHub
+       inloop diff OLD NEW [NAME]                  two files, or two folders
+       inloop PATH                                 a file, or files of a folder
+       inloop FILE:LINE[:COLUMN]                   a file at a line
 
--r takes the revisions that git diff takes:
+Three of these have a short form that means the same:
 
-  inloop -r HEAD~2              everything since that commit, uncommitted changes too
-  inloop -r HEAD~2^!            that commit alone
-  inloop -r main feature        two branches. main..feature means the same
-  inloop -r main...feature      what feature changed since it left main
+  -s  show
+  -r  review
+  -d  diff
+
+inloop show takes the revisions that git diff takes:
+
+  inloop show HEAD~2            everything since that commit, uncommitted changes too
+  inloop show HEAD~2^!          that commit alone, as git show HEAD~2 does
+  inloop show main feature      two branches. main..feature means the same
+  inloop show main...feature    what feature changed since it left main
 
 inloop review needs GitHub's command gh, and fetches the commits of each pull request
 that you open. It creates no branch. It sends only comments that you write there,
@@ -67,9 +73,10 @@ git difftool then opens inloop for one file after the other, and git difftool -d
 for all of them.
 
 inloop PATH shows a file as it is now, inside or outside a repository, and Markdown as a
-page. It shows no changes. For a file called review or diff, type inloop ./review or
-inloop ./diff. inloop FILE:120 or FILE:120:8 starts at that line and column, in the text
-of a Markdown file. If a file has that whole name, inloop opens that one instead.
+page. It shows no changes. For a file called show, review or diff, put ./ before the
+name, as in inloop ./show. inloop FILE:120 or FILE:120:8 starts at that line and column,
+in the text of a Markdown file. If a file has that whole name, inloop opens that one
+instead.
 
 Press ? inside inloop for its keys. Set NO_COLOR=1 to turn colour off.
 `
@@ -80,7 +87,10 @@ func main() {
 	os.Exit(run())
 }
 
-// revisions reads the words after -r. git explains the revisions later.
+// toShow ends the errors for revisions in the wrong place. -r took them up to version 0.3.0.
+const toShow = ". To compare revisions, use inloop show"
+
+// revisions reads the words after show. git explains the revisions later.
 func revisions(args []string) (q git.Question, err error) {
 	q.Revisions = args
 	if i := slices.Index(args, "--"); i >= 0 {
@@ -93,9 +103,9 @@ func revisions(args []string) (q git.Question, err error) {
 	}
 	switch n := len(q.Revisions); {
 	case n == 0:
-		return q, errors.New("-r needs a revision, such as HEAD~2 or main..feature")
+		return q, errors.New("show needs a revision, such as HEAD~2 or main..feature. For a file called show, use inloop ./show")
 	case n > 2:
-		return q, errors.New("-r takes one or two revisions. Put paths after --")
+		return q, errors.New("show takes one or two revisions. Put paths after --")
 	}
 	return q, nil
 }
@@ -103,13 +113,36 @@ func revisions(args []string) (q git.Question, err error) {
 // pair reads the words after diff. git gives an empty name where it has none.
 func pair(ctx context.Context, args []string) (*git.Repo, *git.Comparison, error) {
 	if len(args) < 2 || len(args) > 3 {
-		return nil, nil, errors.New("diff takes two files or two folders. For a file called diff, use inloop ./diff")
+		return nil, nil, errors.New("diff takes two files or two folders" + toShow + ". For a file called diff, use inloop ./diff")
 	}
 	name := ""
 	if len(args) == 3 {
 		name = args[2]
 	}
-	return git.OpenPair(ctx, args[0], args[1], name)
+	r, c, err := git.OpenPair(ctx, args[0], args[1], name)
+	// A branch such as a/b can lead through a file called a.
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+		err = fmt.Errorf("%w%s", err, toShow)
+	}
+	return r, c, err
+}
+
+// address reads the words after review. Without any, it gives nil.
+func address(args []string) (*github.Address, error) {
+	if len(args) == 0 {
+		return nil, nil
+	}
+	err := errors.New("review takes only one address")
+	if len(args) == 1 {
+		var a github.Address
+		if a, err = github.ParseAddress(args[0]); err == nil {
+			return &a, nil
+		}
+	}
+	if !strings.HasPrefix(args[0], "https://") {
+		err = fmt.Errorf("%w%s", err, toShow)
+	}
+	return nil, err
 }
 
 // path reads the words that name a file or a folder.
@@ -118,7 +151,7 @@ func path(args []string) (*files.Target, error) {
 		args = args[1:]
 	}
 	if len(args) != 1 {
-		return nil, errors.New("give one path. To compare revisions, use inloop -r")
+		return nil, errors.New("give one path" + toShow)
 	}
 	t, err := files.Find(args[0])
 	return &t, err
@@ -135,24 +168,18 @@ func run() int {
 	var read *files.Target
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
-		case "-r":
+		case "-s", "show":
 			q, err := revisions(os.Args[2:])
 			if err != nil {
 				return wrong(err)
 			}
 			ask = &q
-		case "diff":
+		case "-d", "diff":
 			two = true
-		case "review":
-			if len(os.Args) > 3 {
-				return wrong(errors.New("review takes only one address"))
-			}
-			if len(os.Args) == 3 {
-				p, err := github.ParseAddress(os.Args[2])
-				if err != nil {
-					return wrong(err)
-				}
-				place = &p
+		case "-r", "review":
+			var err error
+			if place, err = address(os.Args[2:]); err != nil {
+				return wrong(err)
 			}
 			review = true
 		case "-h", "--help", "help":

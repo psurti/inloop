@@ -110,7 +110,7 @@ func (a *App) showCompare() {
 // backToCompare returns to the comparison, at the line where the reader was.
 func (a *App) backToCompare() {
 	if a.cmp == nil {
-		a.msg = "There is no comparison. inloop -r REVISION starts with one"
+		a.msg = "There is no comparison. inloop show REVISION starts with one"
 		return
 	}
 	a.tab = tabCompare

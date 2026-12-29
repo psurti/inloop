@@ -9,7 +9,7 @@ for repo in sys.argv[1:]:
   for apple in (True,False):
     for w,h in ((120,30),(200,50),(90,24)):
       # half of the runs start with a comparison
-      r=Z(repo,w,h,apple,args=('-r','HEAD~3') if apple==(w==200) else ()); ok=r.ready(); first=None; n=0; log=[]
+      r=Z(repo,w,h,apple,args=('-s' if apple else 'show','HEAD~3') if apple==(w==200) else ()); ok=r.ready(); first=None; n=0; log=[]
       for i in range(60):
         k=random.choice(keys); log.append(k); r.key(k,.02)
         if i%20==19: a=random.choice(((100,28),(155,40),(41,12),(w,h))); r.resize(*a); log.append(a); r.read(.25)
@@ -55,7 +55,7 @@ tool('editor',f'printf "Mine {WIDE[:6]}\\n\\033[2J\\n" > "$1"\necho written\n')
 tool('ssh',f'if (: </dev/tty) 2>/dev/null; then echo {ASK} >/dev/tty; read x </dev/tty; fi\necho "git@github.com: Permission denied (publickey)." >&2\nexit 255\n')
 for apple in (True,False):
   for w,h in ((120,30),(200,50)):
-    r=Z(R,w,h,apple,env=dict(HOME=tempfile.mkdtemp(),GIT_EDITOR=B+'/editor',PATH=B+':'+os.environ['PATH'],GIT_SSH_COMMAND=B+'/ssh',GIT_CONFIG_GLOBAL='/dev/null'),args=('review',)); wrong=[]
+    r=Z(R,w,h,apple,env=dict(HOME=tempfile.mkdtemp(),GIT_EDITOR=B+'/editor',PATH=B+':'+os.environ['PATH'],GIT_SSH_COMMAND=B+'/ssh',GIT_CONFIG_GLOBAL='/dev/null'),args=('-r' if apple else 'review',)); wrong=[]
     def see(what):
         global tot
         b=r.check(); tot+=1
@@ -84,7 +84,7 @@ git('config','uploadpack.allowAnySHA1InWant','true'); git('config','uploadpack.a
 for apple in (True,False):
   for w,h in ((120,30),(200,50)):
     for end in ('','/pull/1/files'):
-      r=Z(F,w,h,apple,env=dict(PATH=B+':'+os.environ['PATH'],HOME=C,GIT_EDITOR=B+'/editor',GIT_CONFIG_GLOBAL=T+'/global'),args=('review','https://github.com/acme/app'+end)); wrong=[]
+      r=Z(F,w,h,apple,env=dict(PATH=B+':'+os.environ['PATH'],HOME=C,GIT_EDITOR=B+'/editor',GIT_CONFIG_GLOBAL=T+'/global'),args=('-r' if apple else 'review','https://github.com/acme/app'+end)); wrong=[]
       if not r.ready(): wrong.append('not ready')
       r.read(1)
       if not end: see('Not here yet'); r.key('\x0e'); r.key('\r',1)
@@ -127,7 +127,7 @@ for side,word in ((L,'before'),(N,'after')):
 for apple in (True,False):
   for w,h in ((120,30),(200,50),(80,24)):
     for args,first in (((L,N),('a.go','var v3 ')+('3 Compare',)*(w>150)),((L+'/a.go',N+'/a.go'),('var v3 ','after')),((L+'/sub/notes.md',N+'/sub/notes.md','docs/\u65e5\u672c.md'),('old \u2192 new','Words after')),(('/dev/null',N+'/a.go','a.go'),('+92 -0','package a'))):
-      r=Z(F,w,h,apple,args=('diff',*args)); wrong=[]
+      r=Z(F,w,h,apple,args=('-d' if apple else 'diff',*args)); wrong=[]
       if not r.ready(): wrong.append('not ready')
       r.read(.3); b=r.check(); tot+=1
       if b or any(r.row(x)<0 for x in first): wrong.append((first,b[:2]))

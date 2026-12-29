@@ -32,12 +32,23 @@ decisions, backups and unsent comments of `zm`. Before that, save and close the 
 
     cd some/repository && inloop    # or il
 
+Three commands have a short form that means the same:
+
+| Short | Long | Shows |
+| --- | --- | --- |
+| `-s` | `show` | Commits, branches or tags |
+| `-d` | `diff` | Two files or two folders |
+| `-r` | `review` | Pull requests on GitHub |
+
 To compare commits, branches or tags, name them as for `git diff`:
 
-    inloop -r HEAD~2                 # that commit and your files now
-    inloop -r HEAD~2^!               # that commit alone
-    inloop -r main feature           # two branches; main..feature means the same
-    inloop -r main...feature -- src  # what feature changed in src since it left main
+    inloop show HEAD~2                 # that commit and your files now
+    inloop show HEAD~2^!               # that commit alone
+    inloop show main feature           # two branches; main..feature means the same
+    inloop show main...feature -- src  # what feature changed in src since it left main
+
+With one name, this is not like `git show`: it shows everything since that commit. Add `^!` for the
+commit alone. Up to version 0.3.0, this command was `inloop -r`.
 
 To compare two files or two folders, with or without a repository:
 
@@ -80,6 +91,7 @@ To read a file as it is now, inside or outside a repository:
     inloop ~/notes                   # the files of a folder, and its README
     inloop main.go:120               # at a line, and main.go:120:8 at a column of it too
     inloop ./review                  # a file called review, because inloop review shows pull requests
+    inloop ./show                    # and one called show
 
 This shows no changes. `b` lists the files of the folder, `v` switches between the page and
 its text, and `r` reads the file again. Keys for changes and commits say that they do not
@@ -92,7 +104,7 @@ Press `?` for all keys. The main ones:
 | --- | --- |
 | `q` | Quit |
 | `1` `2` `b` | Changes, History, show or hide the sidebar |
-| `3` | Compare: the files of `inloop -r` or `inloop diff`, and back to that comparison. With `inloop review`: the open pull request, and again for the list |
+| `3` | Compare: the files of `inloop show` or `inloop diff`, and back to that comparison. With `inloop review`: the open pull request, and again for the list |
 | `n` `p`, `]` `[` | Next and previous change, next and previous file |
 | `f` | Changed lines or full files |
 | `v` | Switch a Markdown file from its page to its diff, and back. A pull request's description as a page, or its original text |

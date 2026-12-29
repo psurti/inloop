@@ -68,16 +68,45 @@ func TestMistakes(t *testing.T) {
 	was := saved(t)
 	args, out := os.Args, os.Stderr
 	defer func() { os.Args, os.Stderr = args, out }()
-	for _, in := range []string{"-r", "-r nosuch", "-r a", "-r HEAD HEAD HEAD", "-r HEAD:a", "-r HEAD -- ../x", "HEAD", "-x", "review x", "review -r HEAD", "review", "review https://github.com/a/b", "review https://github.com/a/b c", "review https://github.com/a", "review git@github.com:a/b", "a b", "-- a b", "--", "none.md", "-- -x", "/dev/null", "-", "a:0", "a:1:0", ".:3", "none:3", "none:3:4"} {
+	start := func(in string) string {
 		f, err := os.CreateTemp(t.TempDir(), "")
 		if err != nil {
 			t.Fatal(err)
 		}
+		defer f.Close()
 		os.Args, os.Stderr = append([]string{"inloop"}, strings.Fields(in)...), f
 		n := run()
 		b, _ := os.ReadFile(f.Name())
-		if n != 2 || (strings.HasPrefix(in, "-r") || strings.HasPrefix(in, "review") || in != "-" && in != "-x") && strings.Count(string(b), "\n") != 1 || !strings.HasPrefix(string(b), "inloop") {
+		if n != 2 || in != "-" && in != "-x" && strings.Count(string(b), "\n") != 1 || !strings.HasPrefix(string(b), "inloop") {
 			t.Errorf("%s: status %d, %s", in, n, b)
+		}
+		return string(b)
+	}
+	for _, in := range []string{"-x", "--", "-- -x", "/dev/null", "-", "a:0", "a:1:0", ".:3", "none:3", "none:3:4"} {
+		start(in)
+	}
+	for _, in := range []string{"HEAD", "a b", "-- a b", "none.md"} {
+		if s := start(in); !strings.Contains(s, toShow) {
+			t.Errorf("%s: %s", in, s)
+		}
+	}
+	// Both forms of a command give the same message. It names show if the words can be revisions.
+	for _, x := range []struct {
+		short, long string
+		words       []string
+		hint        bool
+	}{
+		{"-s", "show", []string{"", "nosuch", "a", "HEAD HEAD HEAD", "HEAD:a", "HEAD -- ../x"}, false},
+		{"-d", "diff", []string{"", "HEAD", "HEAD HEAD", "a none", "a/x a", "a a a a"}, true},
+		{"-d", "diff", []string{"a .", "/dev/null /dev/null"}, false},
+		{"-r", "review", []string{"x", "-r HEAD", "HEAD~2", "main feature", "git@github.com:a/b"}, true},
+		{"-r", "review", []string{"", "https://github.com/a/b", "https://github.com/a/b c", "https://github.com/a"}, false},
+	} {
+		for _, w := range x.words {
+			short, long := start(x.short+" "+w), start(x.long+" "+w)
+			if short != long || strings.Contains(long, toShow) != x.hint {
+				t.Errorf("%s %s: %s%s", x.long, w, short, long)
+			}
 		}
 	}
 	if es, _ := os.ReadDir(cache("projects")); len(es) != 0 {
@@ -102,12 +131,12 @@ func TestPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Chdir(d)
-	for _, n := range []string{"a.md", "review", "-x"} {
+	for _, n := range []string{"a.md", "review", "show", "-x"} {
 		if err := os.WriteFile(n, nil, 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for in, want := range map[string]string{"a.md": "/a.md", "./review": "/review", "-- review": "/review", "-- -x": "/-x", ".": "", "a.md:12:5": "/a.md"} {
+	for in, want := range map[string]string{"a.md": "/a.md", "./review": "/review", "-- review": "/review", "./show": "/show", "-- show": "/show", "-- -x": "/-x", ".": "", "a.md:12:5": "/a.md"} {
 		if got, err := path(strings.Fields(in)); err != nil || got.Path != d+want || got.Dir != (in == ".") {
 			t.Errorf("%s: %v %v", in, got, err)
 		}

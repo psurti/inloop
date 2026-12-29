@@ -17,19 +17,18 @@ AI agents can edit six files before you finish a sip of coffee. `inloop` is the 
 
 ## Install
 
-On macOS and Linux, with [gh](https://cli.github.com) installed and logged in (`gh auth login`),
-because this repository is private:
+On macOS and Linux:
 
-    curl -fsSL -H "Authorization: Bearer $(gh auth token)" -H "Accept: application/vnd.github.raw" https://api.github.com/repos/psurti/inloop/contents/install.sh | sh
+    curl -fsSL https://raw.githubusercontent.com/psurti/inloop/main/install.sh | sh
 
 This installs the newest [release](#release) as `~/.local/bin/inloop`, after checking its checksum.
-Run it again to update. If `curl` reports the error 401 or 404, `gh` is not logged in, or your account
-cannot see this repository. For another version or folder, put the settings before `sh`, not before `curl`:
+Run it again to update. For another version or folder, put the settings before `sh`, not before `curl`:
 
     curl ... | INLOOP_VERSION=v0.4.1 INLOOP_INSTALL_DIR="$HOME/bin" sh
 
 Or compile it yourself:
 
+    git clone https://github.com/psurti/inloop.git && cd inloop
     make install         # needs Go 1.27.5 or later; `make` alone compiles ./inloop
 
 Some short names for `~/.zshrc` or `~/.bashrc`, if you like. `install.sh` prints the first four, as

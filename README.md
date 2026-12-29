@@ -50,9 +50,12 @@ git can use this as its diff tool:
     git config --global difftool.inloop.cmd 'inloop diff "$LOCAL" "$REMOTE" "$MERGED"'
 
 Then `git difftool -d` opens all changed files in one inloop, and `git difftool` one after the
-other. Both take what `git diff` takes, such as `--staged`. In a folder, a file with the same
-content under another name is shown as renamed. Blame, history and following names need a
-repository, so they do not work there. For a file called `diff`, type `inloop ./diff`.
+other. git asks before each of those, unless you add `-y` or set `difftool.prompt` to `false`.
+Both take what `git diff` takes, such as `--staged`.
+
+In a folder, a file with the same content under another name is shown as renamed. Blame, history
+and following names need a repository, so they do not work there. For a file called `diff`, type
+`inloop ./diff`.
 
 To read the open pull requests of a project on GitHub, with [gh](https://cli.github.com)
 installed and logged in:

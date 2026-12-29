@@ -31,7 +31,9 @@ dist: ## Compile inloop for macOS and Linux into dist/, as in a release
 	CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 $(GO) build $(PROD_FLAGS) -o dist/macos-x86_64/inloop .
 	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 $(GO) build $(PROD_FLAGS) -o dist/linux-aarch64/inloop .
 	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 $(GO) build $(PROD_FLAGS) -o dist/linux-x86_64/inloop .
-	cd dist && for n in $(DIST); do COPYFILE_DISABLE=1 tar -czf inloop-$$n.tar.gz -C $$n inloop || exit 1; done
+	$(GO) run ./tools/notices > dist/THIRD_PARTY_NOTICES
+	cp LICENSE dist/LICENSE
+	cd dist && for n in $(DIST); do COPYFILE_DISABLE=1 tar -czf inloop-$$n.tar.gz -C $$n inloop -C .. LICENSE THIRD_PARTY_NOTICES || exit 1; done
 	cd dist && shasum -a 256 $(DIST:%=inloop-%.tar.gz) > checksums.txt
 
 run: build ## Compile and open inloop on REPO (default: this one)

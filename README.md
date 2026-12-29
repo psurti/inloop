@@ -218,3 +218,5 @@ the terminal to copy, which some terminals ignore, and tmux too unless `set-clip
 ## License
 
 Copyright 2026 Prashant Surti. inloop is licensed under the [Apache License 2.0](LICENSE).
+The archives of a release also have `THIRD_PARTY_NOTICES`, with the licenses of the software compiled into inloop.
+`make dist` collects them, and fails if a module has none.

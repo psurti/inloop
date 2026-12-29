@@ -169,9 +169,17 @@ func archive(t *testing.T, program string) string {
 	var b bytes.Buffer
 	z := gzip.NewWriter(&b)
 	w := tar.NewWriter(z)
-	err := w.WriteHeader(&tar.Header{Name: "inloop", Mode: 0o755, Size: int64(len(program))})
-	_, err2 := w.Write([]byte(program))
-	if err := errors.Join(err, err2, w.Close(), z.Close()); err != nil {
+	for _, f := range []struct {
+		name, text string
+		mode       int64
+	}{{"inloop", program, 0o755}, {"LICENSE", "a license\n", 0o644}, {"THIRD_PARTY_NOTICES", "notices\n", 0o644}} {
+		err := w.WriteHeader(&tar.Header{Name: f.name, Mode: f.mode, Size: int64(len(f.text))})
+		_, err2 := w.Write([]byte(f.text))
+		if err := errors.Join(err, err2); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := errors.Join(w.Close(), z.Close()); err != nil {
 		t.Fatal(err)
 	}
 	return b.String()

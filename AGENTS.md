@@ -70,6 +70,7 @@ keys or pages, also run `make screens`. Report what failed or was skipped.
 | `internal/term` | The terminal: drawing, keys, mouse, clipboard, editor |
 | `internal/testrepo` | Throwaway repositories for tests |
 | `install.sh` | Installs a release, for `curl ... \| sh`. Uses plain `sh`, and never edits the shell's files |
+| `tools/notices` | Prints the licenses of everything compiled into inloop, for `make dist` |
 | `test/install` | Tests `install.sh` with stand-ins for `curl` and `gh`, without the network |
 | `test/all` | Runs all tests for `make test` and `make race`, those of `internal/view` and `internal/git` in several processes. It lists the tests that measure time, which must run alone |
 | `test/terminal` | Python tests in a simulated terminal, using the `inloopdebug` build |

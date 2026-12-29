@@ -214,3 +214,7 @@ macOS blocks a copy downloaded with a browser, because Apple has not notarized i
 
 On Linux, inloop copies with `wl-copy`, `xclip` or `xsel`. Without one of these, or over ssh, it asks
 the terminal to copy, which some terminals ignore, and tmux too unless `set-clipboard` is `on`.
+
+## License
+
+Copyright 2026 Prashant Surti. inloop is licensed under the [Apache License 2.0](LICENSE).

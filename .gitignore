@@ -2,3 +2,5 @@
 /inloop-debug
 /dist/
 __pycache__/
+/.docs
+/AGENTS.local.md

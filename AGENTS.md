@@ -83,18 +83,16 @@ Keep these boundaries. In particular:
   tables in `README.md` with them.
 - Use `internal/testrepo` in tests, never the user's own repositories.
 
-## Documents
+## Local instructions
 
-Briefs, specs, decision records, reviews and guides belong in the separate repository
-`../inloop.docs`, never here. Its README says where each goes. Read the relevant spec in
-`openspec/specs/` and decisions in `adrs/` before changing how a feature works, and run
-`openspec` from that folder.
+Also follow @AGENTS.local.md, which says where documents go. Git ignores it, so in a worktree,
+read it from the main folder, the first entry of `git worktree list`. Go on without it if it
+does not exist.
 
 ## Commits and pushing
 
 - Commit only when the user asks. The subject is a short imperative sentence without a
   prefix or full stop, such as "Move a cursor along the current line". The body says in
   plain words what changed for the user and why.
-- Push only when the user asks. `inloop` goes only to `psurti/inloop` on GitHub. `inloop.docs` goes only to
-  the private repository `psurti/inloop.docs`.
+- Push only when the user asks. `inloop` goes only to `psurti/inloop` on GitHub.
 - Push a version tag or run the Release workflow only when the user asks. Both publish a release.

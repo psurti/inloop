@@ -47,6 +47,9 @@ instead of forcing it.
     make screens REPO=path        # compare screens in a simulated terminal
     go test -run Name ./internal/view
 
+`make` sets build tags that leave out four tree-sitter grammars under the GPL or the MPL, `NO_GRAMMARS` in the
+Makefile. Build what others get only with `make`, never with a plain `go build`.
+
 Before you call a feature or fix done, run `make check` and `make test`: the race detector in
 `check` skips the speed checks. `make check` needs the network. If you changed drawing,
 keys or pages, also run `make screens`. Report what failed or was skipped.

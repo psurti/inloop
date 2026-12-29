@@ -3,7 +3,9 @@
 // "make dist" puts them into the archives as THIRD_PARTY_NOTICES.
 //
 // It asks go list what is linked, so a new module needs no change here. A module
-// without a license is an error, so that no release goes out without one.
+// without a license is an error, so that no release goes out without one. So is a
+// grammar for syntax colours under the GPL or the like, which the Makefile leaves out.
+// The grammars of TextMate under the MPL stay, with links to their source.
 package main
 
 import (
@@ -27,20 +29,32 @@ var (
 
 	license = regexp.MustCompile(`(?i)^(un)?(licen[sc]e|copying|ofl)([-._].*)?$`)
 	notice  = regexp.MustCompile(`(?i)^(notice|patents|copyright|third[-_]party[-_](notices?|licen[sc]es?))([-._].*)?$`)
-	code    = regexp.MustCompile(`(?i)\.(go|json|py|sh)$`)
+	copied  = regexp.MustCompile(`GPL|MPL|EPL|CDDL|EUPL`) // these ask for more than a notice
+	// row is a grammar of TextMate in the list of its library: name, scope, license, source.
+	row  = regexp.MustCompile("(?m)^\\| `([^`]+)` \\| [^|]* \\| ([^|]+?) \\| (.*) \\|$")
+	link = regexp.MustCompile(`\]\((https://[^)]+)\)`)
+	code = regexp.MustCompile(`(?i)\.(go|json|py|sh)$`)
 )
 
 // module is a part of the program with licenses of its own.
 type module struct {
 	name, dir string
 	files     []string // relative to dir
+	embedded  []string // names of all files that its packages embed
 }
 
 func main() {
 	out := bufio.NewWriter(os.Stdout)
 	mods, err := linked("github.com/psurti/inloop")
+	var without, sources []string
 	if err == nil {
-		err = write(out, mods)
+		without, err = grammars(mods)
+	}
+	if err == nil {
+		sources, err = textMate(mods)
+	}
+	if err == nil {
+		err = write(out, mods, without, sources)
 	}
 	if err := errors.Join(err, out.Flush()); err != nil {
 		fmt.Fprintln(os.Stderr, "notices:", err)
@@ -106,6 +120,7 @@ func linked(program string) ([]module, error) {
 // add takes the licenses that cover a package: those in its folder, in the folders of
 // the files it embeds, and in every folder above them up to the module's.
 func (m *module) add(dir string, embedded []string) error {
+	m.embedded = append(m.embedded, embedded...)
 	dirs := map[string]bool{}
 	for _, f := range append([]string{"."}, embedded...) {
 		rel, err := filepath.Rel(m.dir, filepath.Join(dir, f))
@@ -141,8 +156,87 @@ func legal(root, dir string) (files []string, err error) {
 	return files, err
 }
 
-func write(w io.Writer, mods []module) error {
+// grammars returns the grammars of Tree-sitter that inloop must not contain, by the list
+// of licenses that their library has. It is an error if one is compiled in.
+func grammars(mods []module) (without []string, err error) {
+	const library = "github.com/odvcencio/gotreesitter "
+	i := slices.IndexFunc(mods, func(m module) bool { return strings.HasPrefix(m.name, library) })
+	if i < 0 {
+		return nil, nil
+	}
+	b, err := os.ReadFile(filepath.Join(mods[i].dir, "licenses", "grammars.json"))
+	if err != nil {
+		return nil, err
+	}
+	var list struct {
+		Entries []struct{ Name, SPDX string }
+	}
+	if err := json.Unmarshal(b, &list); err != nil {
+		return nil, err
+	}
+	if len(list.Entries) == 0 {
+		return nil, fmt.Errorf("%s lists no licenses of grammars", mods[i].name)
+	}
+	var found []string
+	for _, g := range list.Entries {
+		if copied.MatchString(g.SPDX) {
+			without = append(without, g.Name)
+			if slices.Contains(mods[i].embedded, "grammar_blobs/"+g.Name+".bin") {
+				found = append(found, g.Name+" ("+g.SPDX+")")
+			}
+		}
+	}
+	if found != nil {
+		return nil, fmt.Errorf("these grammars must not be in inloop: %s. Run this with make, and see NO_GRAMMARS in the Makefile", strings.Join(found, ", "))
+	}
+	return without, nil
+}
+
+// textMate returns where the source is of each grammar of TextMate under the MPL, which
+// asks for that. It is an error if one has no link, or is under the GPL or the like.
+func textMate(mods []module) (sources []string, err error) {
+	const library = "github.com/eugenioenko/textmate-go "
+	i := slices.IndexFunc(mods, func(m module) bool { return strings.HasPrefix(m.name, library) })
+	if i < 0 {
+		return nil, nil
+	}
+	b, err := os.ReadFile(filepath.Join(mods[i].dir, "grammars", "MANIFEST.md"))
+	if err != nil {
+		return nil, err
+	}
+	listed := map[string]bool{}
+	for _, r := range row.FindAllStringSubmatch(string(b), -1) {
+		name, spdx := r[1], r[2]
+		listed["data/"+name+".json.gz"] = true
+		if !copied.MatchString(spdx) {
+			continue
+		}
+		l := link.FindStringSubmatch(r[3])
+		if spdx != "MPL-2.0" || l == nil {
+			return nil, fmt.Errorf("the TextMate grammar %s must not be in inloop: its license is %s, and its source %q", name, spdx, r[3])
+		}
+		sources = append(sources, name+" ("+spdx+"): "+l[1])
+	}
+	for _, f := range mods[i].embedded {
+		if strings.HasPrefix(f, "data/") && !listed[f] {
+			return nil, fmt.Errorf("%s does not list the license of %s", mods[i].name, f)
+		}
+	}
+	return sources, nil
+}
+
+func write(w io.Writer, mods []module, without, sources []string) error {
 	fmt.Fprint(w, "inloop contains the software listed here. Each part keeps its own license, which follows.\nThe license of inloop itself is in the file LICENSE.\n\n")
+	if len(without) > 0 {
+		fmt.Fprintf(w, "The notices of gotreesitter cover all of its grammars. inloop does not contain these: %s.\n\n", strings.Join(without, ", "))
+	}
+	if len(sources) > 0 {
+		fmt.Fprint(w, "These grammars of textmate-go are under the Mozilla Public License 2.0, whose text is below. Their source is here:\n\n")
+		for _, s := range sources {
+			fmt.Fprintf(w, "  %s\n", s)
+		}
+		fmt.Fprint(w, "\nThe parts of inloop are:\n\n")
+	}
 	for _, m := range mods {
 		if !slices.ContainsFunc(m.files, func(f string) bool { return license.MatchString(filepath.Base(f)) }) {
 			return fmt.Errorf("%s has no license in %s", m.name, m.dir)

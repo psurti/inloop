@@ -16,6 +16,36 @@ import (
 	"github.com/psurti/inloop/internal/doc"
 )
 
+// The library colours the code blocks of Markdown only in a build with all of its
+// grammars. The Makefile leaves some out, so inloop asks for it here.
+func init() {
+	ts.RegisterHighlighterInjection("markdown", ts.HighlighterInjectionSpec{
+		Query: `((fenced_code_block
+			(info_string (language) @injection.language)
+			(block_continuation) @injection.start
+			(code_fence_content) @injection.content))`,
+		ResolveLanguage: func(name string) (*ts.Language, string, func([]byte) ts.TokenSource, bool) {
+			name = strings.ToLower(strings.TrimSpace(name))
+			l := tsg.DetectLanguageByName(name)
+			if l == nil {
+				l = tsg.DetectLanguage(FileFor(name))
+			}
+			if l == nil || l.HighlightQuery == "" {
+				return nil, "", nil, false
+			}
+			g := l.Language()
+			if g == nil {
+				return nil, "", nil, false
+			}
+			var tokens func([]byte) ts.TokenSource
+			if f := l.TokenSourceFactory; f != nil {
+				tokens = func(src []byte) ts.TokenSource { return f(src, g) }
+			}
+			return g, l.HighlightQuery, tokens, true
+		},
+	})
+}
+
 type Engine uint8
 
 const (

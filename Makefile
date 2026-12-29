@@ -11,6 +11,21 @@ GOVULNCHECK_VERSION ?= latest
 # local paths, which makes the program smaller. Crash traces still work.
 PROD_FLAGS := -trimpath -ldflags "-s -w"
 
+# The syntax colours come from grammars with licenses of their own. These four are under
+# the GPL and the MPL, so inloop, which is under the Apache License, leaves them out. The
+# library has a tag for each grammar to put in, and this makes the list of all others.
+NO_GRAMMARS := caddy disassembly jq nim
+GRAMMAR_DIR := $(shell $(GO) list -f '{{.Dir}}' github.com/odvcencio/gotreesitter/grammars)
+GRAMMARS    := $(filter-out $(NO_GRAMMARS),$(patsubst z_subset_blob_embed_%.go,%,$(notdir $(wildcard $(GRAMMAR_DIR)/z_subset_blob_embed_*.go))))
+ifeq ($(GRAMMARS),)
+$(error No grammars found. Is Go installed, and can it download modules?)
+endif
+comma := ,
+empty :=
+TAGS  := grammar_subset,gotreesitter_no_copyleft,$(subst $(empty) $(empty),$(comma),$(GRAMMARS:%=grammar_subset_%))
+# Every go command below gets the tags from here, unless it has -tags itself.
+export GOFLAGS := $(GOFLAGS) -tags=$(TAGS)
+
 # The systems of a release, each with the processor as `uname -m` names it there.
 DIST := macos-arm64 macos-x86_64 linux-aarch64 linux-x86_64
 
@@ -58,7 +73,7 @@ tidy-check: ## Fail if go.mod or go.sum is out of date, or a module was altered
 
 vet: ## Look for likely mistakes, in the normal and debug builds
 	$(GO) vet ./...
-	$(GO) vet -tags inloopdebug ./...
+	@echo "$(GO) vet -tags inloopdebug,... ./..."; $(GO) vet -tags inloopdebug,$(TAGS) ./...
 
 test: ## Run the tests, with the speed checks that race leaves out
 	$(GO) run ./test/all
@@ -67,7 +82,7 @@ race: ## Run the tests with the race detector, some of them shortened
 	$(GO) run ./test/all -race
 
 screens: ## Compare inloop's screens on REPO in a simulated terminal
-	$(GO) build -tags inloopdebug -o inloop-debug .
+	@echo "$(GO) build -tags inloopdebug,... -o inloop-debug ."; $(GO) build -tags inloopdebug,$(TAGS) -o inloop-debug .
 	$(PYTHON) test/terminal/screens.py "$(REPO)"
 	$(PYTHON) test/terminal/pictures.py
 	$(PYTHON) test/terminal/conflicts.py

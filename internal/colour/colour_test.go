@@ -100,3 +100,13 @@ func TestLanguageOfOneEngine(t *testing.T) {
 	}
 	t.Log(only)
 }
+
+// The library does this itself only in a build with all grammars, unlike that of make.
+func TestCodeInMarkdown(t *testing.T) {
+	for _, lang := range []string{"go", "golang", "Go"} {
+		r := (&Colourer{}).Colour(TreeSitter, "a.md", doc.Added("# Title\n\n```"+lang+"\nfunc main() { return 42 }\n```\n"))
+		if f, n := at(r[1], 3, 0), at(r[1], 3, 21); f != Keyword || n != Number {
+			t.Errorf("%s: func has class %d and the number %d", lang, f, n)
+		}
+	}
+}

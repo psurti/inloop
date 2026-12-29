@@ -220,3 +220,6 @@ the terminal to copy, which some terminals ignore, and tmux too unless `set-clip
 Copyright 2026 Prashant Surti. inloop is licensed under the [Apache License 2.0](LICENSE).
 The archives of a release also have `THIRD_PARTY_NOTICES`, with the licenses of the software compiled into inloop.
 `make dist` collects them, and fails if a module has none.
+
+The tree-sitter grammars of Caddy, disassembly, jq and Nim are under the GPL or the MPL, so `make` leaves them
+out, and these files have no colours. A plain `go build` includes them. Do not pass on a program built that way.

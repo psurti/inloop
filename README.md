@@ -26,7 +26,7 @@ This installs the newest [release](#release) as `~/.local/bin/inloop`, after che
 Run it again to update. If `curl` reports the error 401 or 404, `gh` is not logged in, or your account
 cannot see this repository. For another version or folder, put the settings before `sh`, not before `curl`:
 
-    curl ... | INLOOP_VERSION=v0.4.0 INLOOP_INSTALL_DIR="$HOME/bin" sh
+    curl ... | INLOOP_VERSION=v0.4.1 INLOOP_INSTALL_DIR="$HOME/bin" sh
 
 Or compile it yourself:
 

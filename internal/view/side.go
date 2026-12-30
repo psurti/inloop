@@ -54,8 +54,11 @@ func (a *App) items() (out []item) {
 	if a.reading() {
 		return a.shelf.rows
 	}
+	return itemsOf(a.listed().files)
+}
+
+func itemsOf(fs []*file) (out []item) {
 	last := doc.InCommit
-	fs := a.listed().files
 	for i, f := range fs {
 		if f.Group != last {
 			last = f.Group
@@ -305,7 +308,8 @@ func (a *App) leaveSide() {
 const logPage = 200
 
 func (a *App) loadHistory() {
-	if a.logging || a.logged || a.state == nil && a.logHead == "" {
+	if a.logging || a.logged || a.refreshing || // a refresh replaces the list
+		a.state == nil && a.logHead == "" {
 		return
 	}
 	if a.logHead == "" {
@@ -339,14 +343,57 @@ func (a *App) moreHistory() {
 	}
 }
 
-// swapHistory puts in a new list and keeps the highlight on its commit.
-func (a *App) swapHistory(head string, es []git.Entry) {
+// swapChanges puts in a new list and keeps the highlight on its file, or on the
+// nearest one that is still there.
+func (a *App) swapChanges(next *document) {
+	was, now := itemsOf(a.changes.files), itemsOf(next.files)
+	to := counterparts(a.changes.files, next.files)
+	if a.doc != a.changes { // otherwise swap has done this
+		for _, same := range []bool{false, true} { // the same entry counts more than one of the same path
+			for i, f := range a.changes.files {
+				if k := to[i]; k >= 0 && next.files[k].same(f) == same {
+					next.files[k].collapsed = f.collapsed || next.files[k].tooLarge
+				}
+			}
+		}
+	}
+	a.changes = next
+	sel, shift := a.sel[tabChanges], a.sel[tabChanges]-a.from[tabChanges]
+	stays := func(i int) bool { return was[i].file >= 0 && to[was[i].file] >= 0 }
+	at := -1
+	for i := sel; i < len(was) && at < 0; i++ {
+		if stays(i) {
+			at = i
+		}
+	}
+	for i := min(sel, len(was)) - 1; i >= 0 && at < 0; i-- {
+		if stays(i) {
+			at = i
+		}
+	}
+	if at >= 0 {
+		file := to[was[at].file]
+		sel = slices.IndexFunc(now, func(it item) bool { return it.file == file })
+	}
+	sel = max(0, min(sel, len(now)-1))
+	if len(now) > 0 && now[sel].file < 0 {
+		sel++ // every heading has a file below it
+	}
+	a.sel[tabChanges] = sel
+	a.from[tabChanges] = max(0, min(sel-shift, len(now)-max(1, a.body()-1)))
+	if sel == 1 {
+		a.from[tabChanges] = 0 // keep the first heading in view
+	}
+}
+
+// swapHistory puts in a new list, for which n commits were asked, and keeps the
+// highlight on its commit.
+func (a *App) swapHistory(head string, es []git.Entry, n int) {
 	id := ""
 	if a.sel[2] < len(a.entries) {
 		id = a.entries[a.sel[2]].ID
 	}
 	shift := a.sel[2] - a.from[2]
-	n := max(len(a.entries), logPage)
 	a.entries, a.logHead, a.logErr = es, head, ""
 	a.logged = len(es) < n
 	if i := slices.IndexFunc(es, func(e git.Entry) bool { return e.ID == id }); i >= 0 {

@@ -100,6 +100,7 @@ func TestMistakes(t *testing.T) {
 		{"-d", "diff", []string{"", "HEAD", "HEAD HEAD", "a none", "a/x a", "a a a a"}, true},
 		{"-d", "diff", []string{"a .", "/dev/null /dev/null"}, false},
 		{"-r", "review", []string{"x", "-r HEAD", "HEAD~2", "main feature", "git@github.com:a/b"}, true},
+		{"-w", "watch", []string{"none", "-x", "a", "a b", ". .", "a:1", "a/x"}, false},
 		{"-r", "review", []string{"", "https://github.com/a/b", "https://github.com/a/b c", "https://github.com/a"}, false},
 	} {
 		for _, w := range x.words {
@@ -131,14 +132,71 @@ func TestPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Chdir(d)
-	for _, n := range []string{"a.md", "review", "show", "-x"} {
+	for _, n := range []string{"a.md", "review", "show", "watch", "-x"} {
 		if err := os.WriteFile(n, nil, 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for in, want := range map[string]string{"a.md": "/a.md", "./review": "/review", "-- review": "/review", "./show": "/show", "-- show": "/show", "-- -x": "/-x", ".": "", "a.md:12:5": "/a.md"} {
+	for in, want := range map[string]string{"a.md": "/a.md", "./review": "/review", "-- review": "/review", "./show": "/show", "-- show": "/show", "./watch": "/watch", "-- watch": "/watch", "-- -x": "/-x", ".": "", "a.md:12:5": "/a.md"} {
 		if got, err := path(strings.Fields(in)); err != nil || got.Path != d+want || got.Dir != (in == ".") {
 			t.Errorf("%s: %v %v", in, got, err)
+		}
+	}
+}
+
+// A folder is watched from anywhere, also if git was told to use another repository.
+func TestWatched(t *testing.T) {
+	other := testrepo.New(t)
+	other.Commit("other")
+	g := testrepo.New(t)
+	g.Write("sub/a.txt", "a\n")
+	g.Commit("one")
+	tree := filepath.Join(filepath.Dir(g.Dir), "tree")
+	g.Git("worktree", "add", "-q", tree)
+	link := filepath.Join(filepath.Dir(g.Dir), "link")
+	if err := os.Symlink(g.Dir, link); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(filepath.Dir(g.Dir))
+	for in, want := range map[string]string{g.Dir: g.Dir, filepath.Base(g.Dir): g.Dir, g.Dir + "/sub/": g.Dir, "tree": tree, "link": g.Dir} {
+		for _, s := range git.Strays {
+			t.Setenv(s, "")
+			os.Unsetenv(s)
+		}
+		os.Setenv("GIT_DIR", filepath.Join(other.Dir, ".git"))
+		os.Setenv("GIT_WORK_TREE", other.Dir)
+		dir, err := watched([]string{in})
+		if err != nil {
+			t.Fatal(in, err)
+		}
+		r, err := around(t.Context(), dir)
+		if err != nil || r.Top != want {
+			t.Errorf("%s: %+v %v", in, r, err)
+			continue
+		}
+		if s, err := r.Changes(); err != nil || s.Branch != map[bool]string{true: "tree", false: "main"}[want == tree] {
+			t.Errorf("%s: %+v %v", in, s, err)
+		}
+	}
+	if dir, err := watched(nil); dir != "" || err != nil {
+		t.Error("the current folder:", dir, err)
+	}
+
+	// Outside a repository, inloop names the folder and ends with status 1.
+	none := t.TempDir()
+	args, was := os.Args, os.Stderr
+	defer func() { os.Args, os.Stderr = args, was }()
+	for _, w := range []string{"-w", "watch"} {
+		f, err := os.CreateTemp(t.TempDir(), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		os.Args, os.Stderr = []string{"inloop", w, none}, f
+		n := run()
+		f.Close()
+		b, _ := os.ReadFile(f.Name())
+		if s := string(b); n != 1 || strings.Count(s, "\n") != 1 || !strings.Contains(s, filepath.Base(none)+" is not in a git repository") {
+			t.Errorf("%s: status %d, %s", w, n, s)
 		}
 	}
 }

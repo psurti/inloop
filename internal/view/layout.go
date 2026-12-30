@@ -33,7 +33,8 @@ type file struct {
 	clash                     bool // a comparison shows its text with conflicts
 	opened                    bool // expanded by a search that may be cancelled
 	expand                    map[int32][2]int32
-	visits                    []int32            // unchanged units that a name led to, in order
+	visits                    []int32            // unchanged units that a name led to, or that were open before a refresh, in order
+	before                    *file              // an earlier version with lines that the user opened, until this one has its text
 	found                     map[int32][][2]int // parts of lines that a list is about
 	first                     int                // the first of those lines
 	shade                     map[int32][4]uint32

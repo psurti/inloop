@@ -76,6 +76,10 @@ func (a *App) drawTop(f *Frame) {
 		end -= len(maxLabel)
 		f.text(end+1, 0, a.W, maxLabel, Style{FG: fgAccent, BG: bgPanel, Bold: true})
 	}
+	if n := len(watchLabel); a.hooks.Watch && utf8.RuneCountInString(a.doc.title)+2 < end-n {
+		end -= n
+		f.text(end+1, 0, a.W, watchLabel, Style{FG: fgAccent, BG: bgPanel, Bold: true})
+	}
 	x := f.text(1, 0, end, a.doc.title, stMuted)
 	f.text(x+2, 0, end, a.doc.subject(), stPanel)
 	if a.reading() {
@@ -847,6 +851,10 @@ func (a *App) helpLines() []help {
 	if a.hub != nil {
 		third = "the open pull request, or the list"
 	}
+	refresh := "refresh; inloop -w does so by itself"
+	if a.hooks.Watch {
+		refresh = "refresh now"
+	}
 	both := []help{
 		{"1  2", "Changes, History"}, {"3", third}, {"b", "show or hide the sidebar"},
 		{"{  }, or drag its edge", "narrower, wider sidebar"}, {"Tab", "between sidebar and diff"},
@@ -855,7 +863,7 @@ func (a *App) helpLines() []help {
 		{"f", "changed lines or full files"}, {"s", "side by side or unified; on a page, one or two"},
 		{"v", "a page of a Markdown file or description, or its text"},
 		{"R", "resolve the conflicts of a file"},
-		{"t", "colours: tree-sitter or TextMate"}, {"T", "theme: dark, light or reader"}, {"r", "refresh"},
+		{"t", "colours: tree-sitter or TextMate"}, {"T", "theme: dark, light or reader"}, {"r", refresh},
 		{"Esc  Ctrl+G", "close what is open"}, {"?", "this help"}, {"q", "quit"},
 	}
 	if a.alone() {

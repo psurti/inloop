@@ -39,6 +39,7 @@ the version it installed needs them, but does not add them:
     alias ilb='inloop show main...HEAD'  # this branch. Change main if yours has another name
     alias ill='inloop show HEAD~1 HEAD'  # the last commit
     alias ild='inloop diff'              # two files or folders, from v0.4.0 on
+    alias ilw='inloop watch'             # your current changes, kept up to date
 
 `inloop` was called `zm` up to version 0.2.1. When it first starts, it takes over the settings, unsaved conflict
 decisions, backups and unsent comments of `zm`. Before that, save and close the editor windows that
@@ -48,13 +49,24 @@ decisions, backups and unsent comments of `zm`. Before that, save and close the 
 
     cd some/repository && inloop    # or il
 
-Three commands have a short form that means the same:
+Four commands have a short form that means the same:
 
 | Short | Long | Shows |
 | --- | --- | --- |
 | `-s` | `show` | Commits, branches or tags |
 | `-d` | `diff` | Two files or two folders |
 | `-r` | `review` | Pull requests on GitHub |
+| `-w` | `watch` | Your changes, kept up to date |
+
+To see changes as they are made, for example by a coding agent or another editor:
+
+    inloop -w                        # in the current folder's repository
+    inloop -w some/repository        # in another one, from anywhere
+
+`inloop` then looks at the repository about once a second, and less often if it is slow. Edits, staging,
+commits and branch switches appear by themselves, and the cursor stays on its line. While you
+search, select or read a message, updates wait. If you name a folder in another repository, `inloop`
+asks once before it starts a language server there. For a file called `watch`, type `inloop ./watch`.
 
 To compare commits, branches or tags, name them as for `git diff`:
 
@@ -144,7 +156,7 @@ Press `?` for all keys. The main ones:
 | `u` `i` | List its usages, or go to its implementations. In a list, Enter opens the place |
 | Ctrl+C | The same in another form: `d` `r` `i` `<` `>`, `,` back, and `/` forward |
 | `t` `T` | Switch the colouring engine, tree-sitter or TextMate. Switch the theme: One Dark, One Light, or Reader Light, which shows pages much like the browser extension Markdown Reader |
-| `r` | Refresh |
+| `r` | Refresh. `inloop -w` does so by itself |
 | `R` | Resolve the conflicts of the current file |
 
 ### Language servers

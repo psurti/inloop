@@ -35,14 +35,16 @@ usage: inloop                                      uncommitted changes and histo
        inloop show REVISION REVISION [-- PATH...]  two commits
        inloop review [ADDRESS]                     open pull requests on GitHub
        inloop diff OLD NEW [NAME]                  two files, or two folders
+       inloop watch [FOLDER]                       changes there, kept up to date
        inloop PATH                                 a file, or files of a folder
        inloop FILE:LINE[:COLUMN]                   a file at a line
 
-Three of these have a short form that means the same:
+Four of these have a short form that means the same:
 
   -s  show
   -r  review
   -d  diff
+  -w  watch
 
 inloop show takes the revisions that git diff takes:
 
@@ -72,8 +74,11 @@ To make inloop the tool of git difftool:
 git difftool then opens inloop for one file after the other, and git difftool -d opens it once
 for all of them.
 
+inloop watch shows the uncommitted changes and the commits of the git repository around a
+folder, or around the current one, and updates them by itself. Without watch, r does so.
+
 inloop PATH shows a file as it is now, inside or outside a repository, and Markdown as a
-page. It shows no changes. For a file called show, review or diff, put ./ before the
+page. It shows no changes. For a file called show, review, diff or watch, put ./ before the
 name, as in inloop ./show. inloop FILE:120 or FILE:120:8 starts at that line and column,
 in the text of a Markdown file. If a file has that whole name, inloop opens that one
 instead.
@@ -145,6 +150,42 @@ func address(args []string) (*github.Address, error) {
 	return nil, err
 }
 
+// watched reads the words after watch. Without any, it gives "".
+func watched(args []string) (string, error) {
+	const other = ". For a file called watch, use inloop ./watch"
+	switch len(args) {
+	case 0:
+		return "", nil
+	case 1:
+	default:
+		return "", errors.New("watch takes one folder" + other)
+	}
+	if _, err := os.Stat(args[0]); errors.Is(err, fs.ErrNotExist) {
+		return "", fmt.Errorf("%q: no such folder%s", args[0], other)
+	}
+	t, err := files.Find(args[0])
+	if err == nil && !t.Dir {
+		err = fmt.Errorf("%s is a file, and watch takes a folder", args[0])
+	}
+	return t.Path, err
+}
+
+// around opens the repository that holds a folder the user named, even if the
+// environment names another one.
+func around(ctx context.Context, dir string) (*git.Repo, error) {
+	for _, s := range git.Strays { // for language servers and the editor too
+		os.Unsetenv(s)
+	}
+	r, err := git.Open(ctx, dir)
+	switch err {
+	case git.ErrNoRepo:
+		err = fmt.Errorf("%s is not in a git repository", dir)
+	case git.ErrBare:
+		err = fmt.Errorf("the git repository in %s has no working folder", dir)
+	}
+	return r, err
+}
+
 // path reads the words that name a file or a folder.
 func path(args []string) (*files.Target, error) {
 	if args[0] == "--" {
@@ -163,7 +204,8 @@ func run() int {
 		fmt.Fprintln(os.Stderr, "inloop:", doc.Clean(err.Error()))
 		return 2
 	}
-	review, two := false, false
+	review, two, watch := false, false, false
+	var folder string         // to watch, or "" for the current one
 	var place *github.Address // of the project to review, or nil for that of the current folder
 	var read *files.Target
 	if len(os.Args) > 1 {
@@ -182,6 +224,12 @@ func run() int {
 				return wrong(err)
 			}
 			review = true
+		case "-w", "watch":
+			var err error
+			if folder, err = watched(os.Args[2:]); err != nil {
+				return wrong(err)
+			}
+			watch = true
 		case "-h", "--help", "help":
 			fmt.Print(usage)
 			return 0
@@ -196,7 +244,7 @@ func run() int {
 				}
 			}
 		}
-		if ask == nil && !review && !two && read == nil {
+		if ask == nil && !review && !two && !watch && read == nil {
 			fmt.Fprintf(os.Stderr, "inloop does not know %q\n\n%s", os.Args[1], usage)
 			return 2
 		}
@@ -214,6 +262,10 @@ func run() int {
 	if two {
 		if repo, cmp, err = pair(ctx, os.Args[2:]); err != nil {
 			return wrong(err)
+		}
+	} else if folder != "" {
+		if repo, err = around(ctx, folder); err != nil {
+			return fail(err)
 		}
 	} else if read == nil {
 		if dir, err = os.Getwd(); err != nil {
@@ -270,6 +322,8 @@ func run() int {
 		Review:     hub,
 		Pull:       number,
 		Read:       read,
+		Watch:      watch,
+		Elsewhere:  folder != "",
 	})
 	defer func() {
 		for _, s := range a.Close() {

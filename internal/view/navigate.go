@@ -69,7 +69,8 @@ type goal struct {
 type navigating struct {
 	prefix  bool // Ctrl+C was pressed
 	sites   map[string]*site
-	seeking string // what the reader waits for, or ""
+	trust   consent // for all of a repository that the user named
+	seeking string  // what the reader waits for, or ""
 	seekN   int
 	unseek  func()
 	goal    *goal
@@ -186,6 +187,9 @@ func (a *App) siteOf(d *document) *site {
 	s := a.sites[id]
 	if s == nil {
 		s = &site{commit: id, consent: &consent{}}
+		if a.hooks.Elsewhere {
+			s.consent = &a.trust
+		}
 		if a.sites == nil {
 			a.sites = map[string]*site{}
 		}
@@ -373,8 +377,12 @@ func (a *App) look(k lsp.Kind) {
 			yes: func() { s.consent.given = true; a.start(q) }}
 		return
 	}
-	if s.dir != "" && !s.consent.given && !lsp.Here(s.dir) { // plain inloop does not ask there either
-		a.ask = &prompt{text: "Start " + server.Name + "? Enter: yes, Esc: no. It may run code from " + homely(s.dir),
+	whose := s.dir
+	if a.hooks.Elsewhere {
+		whose = a.repo.Top
+	}
+	if whose != "" && !s.consent.given && !lsp.Here(whose) { // plain inloop does not ask there either
+		a.ask = &prompt{text: "Start " + server.Name + "? Enter: yes, Esc: no. It may run code from " + homely(whose),
 			yes: func() { s.consent.given = true; a.start(q) }}
 		return
 	}

@@ -10,6 +10,7 @@ import (
 	"sort"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/psurti/inloop/internal/colour"
 	"github.com/psurti/inloop/internal/doc"
@@ -89,6 +90,8 @@ type Hooks struct {
 	Review     *github.Client  // reads the pull requests to list, or nil
 	Pull       int             // the number of the one to open first, or 0
 	Read       *files.Target   // the file or folder to show instead of a repository, or nil
+	Watch      bool            // refresh by itself when the repository changes
+	Elsewhere  bool            // the user named the folder to watch, so a language server needs their consent
 }
 
 type App struct {
@@ -136,6 +139,7 @@ type App struct {
 	reviewing
 	navigating
 	blaming
+	watching
 	shelf shelf
 
 	mg    *merging // the conflict screen, if it is open
@@ -172,6 +176,7 @@ func New(repo *git.Repo, engine colour.Engine, h Hooks) *App {
 	a.hub = h.Review
 	a.net, a.hangUp = context.WithCancel(context.Background())
 	a.changes = &document{empty: "Loading"}
+	a.later = func(d time.Duration, fn func()) { time.AfterFunc(d, fn) }
 	a.paint = make(chan func(*colour.Colourer), 256)
 	for i := 0; i < max(1, runtime.GOMAXPROCS(0)-2); i++ {
 		go func() {
@@ -213,7 +218,14 @@ func (a *App) Start() {
 		return
 	}
 	a.background(func() { a.repo.SweepTrees(a.hooks.Trees) })
+	if a.hooks.Watch {
+		a.doc = a.changes // so that a later refresh fills it, even if this fails
+	}
 	a.background(func() {
+		seen := ""
+		if a.hooks.Watch { // before the changes, so that no edit is missed
+			seen, _ = a.repo.Look()
+		}
 		s, err := a.repo.Changes()
 		var ds []*resolve.Draft
 		if st := a.store(); st != nil {
@@ -221,6 +233,7 @@ func (a *App) Start() {
 			defer st.Sweep(a.repo.Dir)
 		}
 		a.post(func() {
+			defer a.watchSoon()
 			if err != nil {
 				a.changes.empty = "Could not be read"
 				if a.cmp != nil || a.hub != nil {
@@ -231,8 +244,8 @@ func (a *App) Start() {
 				a.doc.empty = err.Error()
 				return
 			}
-			a.state, a.stale = s, true
-			a.changes = changesDoc(s)
+			a.state, a.stale, a.seen = s, true, seen
+			a.changes = a.changesDoc(s)
 			a.noteConflicts(a.cmpDoc)
 			a.loadHistory() // so that it is there when the user presses 2
 			defer func() { a.hold(func() { a.offerDrafts(ds) }) }()
@@ -241,7 +254,7 @@ func (a *App) Start() {
 			}
 			a.started = true
 			switch {
-			case len(s.Files) > 0: // conflicted files come first
+			case len(s.Files) > 0, a.hooks.Watch: // conflicted files come first
 				a.open(a.changes)
 			case s.Head == "":
 				a.open(&document{empty: "There is nothing to show: no commits and no changes"})
@@ -841,6 +854,10 @@ func (f *file) take(g git.Loaded) {
 		return
 	}
 	f.text = g.Text
+	if old := f.before; old != nil {
+		f.before = nil
+		f.inherit(old)
+	}
 	f.facts = append(slices.Clone(f.facts), g.Text.Notes...)
 	if f.Group == doc.Untracked && !f.Counted {
 		n := *f.File
@@ -936,6 +953,9 @@ func (a *App) refresh() {
 		s.servers.Close()
 	}
 	n := max(len(a.entries), logPage)
+	if a.logging { // more of them can arrive before this ends
+		n += logPage
+	}
 	d, cmp := a.doc, a.cmp
 	moves := cmp != nil && a.hub == nil // readPulls takes care of a pull request
 	comparing := d == a.cmpDoc && moves
@@ -954,14 +974,19 @@ func (a *App) refresh() {
 			}
 		}
 		a.post(func() {
+			if a.quiet && a.engaged() {
+				a.putOff()
+				return
+			}
 			if err != nil {
 				a.refreshed(err.Error())
 				return
 			}
-			a.swapHistory(s.Head, es)
-			old, next := a.changes, changesDoc(s)
+			a.swapHistory(s.Head, es, n)
+			old, next := a.changes, a.changesDoc(s)
 			install := func() {
-				a.state, a.changes, a.stale = s, next, true
+				a.swapChanges(next)
+				a.state, a.stale = s, true
 				a.noteConflicts(a.cmpDoc)
 			}
 			if a.doc == old {
@@ -985,9 +1010,12 @@ func (a *App) refresh() {
 }
 
 func (a *App) refreshed(m string) {
-	a.refreshing = false
+	quiet := a.quiet
+	a.refreshing, a.quiet = false, false
 	a.dropBlames()
-	if !a.noted || m != "Refreshed" {
+	if quiet {
+		a.watched(m)
+	} else if !a.noted || m != "Refreshed" {
 		a.msg = m
 	}
 	if a.again { // what needs to be read stays until that one ends
@@ -996,6 +1024,7 @@ func (a *App) refreshed(m string) {
 		return
 	}
 	a.noted = false
+	a.moreHistory() // it waited
 }
 
 // swap is a new version of the document on the screen.
@@ -1017,6 +1046,7 @@ func (a *App) swap(w *swap, tries int) {
 		return
 	}
 	var need []int
+	shown := map[int]bool{} // new files whose text is on the screen now
 	if w.to == nil {
 		w.to = counterparts(w.old.files, next.files)
 	}
@@ -1036,6 +1066,7 @@ func (a *App) swap(w *swap, tries int) {
 			if (f.loaded || i == cur) && n.waiting() && len(need) < 64 && !slices.Contains(need, k) {
 				need = append(need, k)
 			}
+			shown[k] = shown[k] || f.hasText()
 		}
 	}
 	if len(need) > 0 && tries < 5 {
@@ -1056,6 +1087,9 @@ func (a *App) swap(w *swap, tries int) {
 			}
 			a.post(func() {
 				for k, i := range need {
+					if a.quiet && got[k].Err != nil && shown[i] && a.miss() {
+						return
+					}
 					next.files[i].take(got[k])
 				}
 				a.swap(w, tries+1)
@@ -1064,6 +1098,10 @@ func (a *App) swap(w *swap, tries int) {
 		return
 	}
 	if tries < 5 && a.readNext(w, to, tries) {
+		return
+	}
+	if a.quiet && a.engaged() {
+		a.putOff()
 		return
 	}
 	p, row := a.mark(), a.cur-a.top
@@ -1076,7 +1114,6 @@ func (a *App) swap(w *swap, tries int) {
 			continue
 		}
 		n := next.files[k]
-		n.collapsed, n.wanted = f.collapsed, f.wanted
 		if n.hasText() && f.hasText() && n.text.Buf == f.text.Buf {
 			n.text, n.expand, n.colours, n.shade = f.text, f.expand, f.colours, f.shade
 			n.visits = f.visits
@@ -1091,7 +1128,10 @@ func (a *App) swap(w *swap, tries int) {
 			n.md.parsed.reading, n.md.parsed.colouring = [2]bool{}, [2][2]bool{}
 		}
 	}
-	for k, i := range from {
+	for k, i := range from { // also after staging, when the entry is another one
+		f, n := old.files[i], next.files[k]
+		n.collapsed, n.wanted = f.collapsed, f.wanted
+		n.inherit(f)
 		a.keepPage(old.files[i], next.files[k])
 	}
 	a.gen++
@@ -1112,6 +1152,7 @@ func (a *App) swap(w *swap, tries int) {
 		}
 	}
 	a.relayout(p, row)
+	a.uncoverLine(p, row)
 	a.count()
 	if g := a.goal; g != nil { // its file may have moved in the list
 		if k := to[g.file]; k >= 0 {

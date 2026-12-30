@@ -8,9 +8,10 @@ import (
 )
 
 const (
-	wide    = 150 // columns from which the sidebar fits beside the diff
-	sideMin = 24
-	mainMin = 60
+	wide     = 150 // columns from which the sidebar fits beside the diff
+	wideRead = 100 // the same for a file that is read, which has one column of text
+	sideMin  = 24
+	mainMin  = 60
 )
 
 type sidebar struct {
@@ -76,10 +77,21 @@ func itemsOf(fs []*file) (out []item) {
 	return
 }
 
+// besideFrom is the width of the window from which the sidebar stands beside the
+// main area. In a narrower one, it covers a part of it.
+func (a *App) besideFrom() int {
+	if a.reading() {
+		return wideRead
+	}
+	return wide
+}
+
+func (a *App) beside() bool { return a.W >= a.besideFrom() }
+
 // sideW is the chosen width, limited by the window but not forgotten.
 func (a *App) sideW() int {
 	limit := a.W - mainMin
-	if a.W < wide { // it covers the diff
+	if !a.beside() { // it covers the diff
 		limit = a.W - 4
 	}
 	return max(sideMin, min(a.want, limit))
@@ -300,7 +312,7 @@ func (a *App) choose(i int) {
 // leaveSide gives the keys to the diff, and uncovers it.
 func (a *App) leaveSide() {
 	a.sideFocus = false
-	if a.W < wide {
+	if !a.beside() {
 		a.showSide(false, false)
 	}
 }

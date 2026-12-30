@@ -321,6 +321,7 @@ func TestReadWithoutText(t *testing.T) {
 	d.press("r")
 	os.Remove(dir + "/late.md")
 	os.Remove(dir + "/z.md")
+	d.press("tab") // to the list
 	d.toRow("z.md")
 	d.press("enter")
 	d.says("Cannot open z.md: no such file or directory")
@@ -649,4 +650,111 @@ func TestReadingIsQuick(t *testing.T) {
 	d = readAt(t, dir+"/big.md", 160, 50)
 	measure(d, "the page")
 	measure(d.press("v"), "the text")
+}
+
+// startOf is the column at which a text begins on the screen, or -1.
+func (d *driver) startOf(s string) int {
+	for _, l := range strings.Split(d.screen(), "\n") {
+		if i := strings.Index(l, s); i >= 0 {
+			return len([]rune(l[:i]))
+		}
+	}
+	return -1
+}
+
+func TestListBesideTheFile(t *testing.T) {
+	dir := shelfOf(t, "b.txt")
+	put(t, dir+"/README.md", "First words of it.\n")
+	for _, w := range []int{99, 100, 149, 150} {
+		d := readAt(t, dir, w, 24)
+		if !d.sideOn || !d.sideFocus {
+			t.Fatalf("%d columns: the list does not have the keys", w)
+		}
+		if at := d.startOf("First words of it."); w < 100 && at >= 0 || w >= 100 && at < d.sideW() {
+			t.Errorf("%d columns: the text begins at %d:\n%s", w, at, d.screen())
+		}
+	}
+
+	d := readAt(t, dir, 120, 24)
+	d.Resize(99, 24)
+	if d.sideOn {
+		t.Error("the list stays at 99 columns")
+	}
+	d.Resize(120, 24)
+	if !d.sideOn {
+		t.Error("the list does not come back")
+	}
+	d.press("b")
+	d.Resize(99, 24)
+	d.Resize(120, 24)
+	if d.sideOn {
+		t.Error("the list comes back although the user hid it")
+	}
+
+	d = readAt(t, dir, 100, 24)
+	d.press("}", "}", "}")
+	if d.mainW() != mainMin {
+		t.Errorf("the text has %d columns", d.mainW())
+	}
+}
+
+func TestKeysBesideTheFile(t *testing.T) {
+	dir := shelfOf(t, "b.txt")
+	put(t, dir+"/README.md", "First words of it.\n\nThe last ones.\n")
+	d := readAt(t, dir, 120, 24)
+	is := func(after string, on, focus bool) {
+		t.Helper()
+		if d.sideOn != on || d.sideFocus != focus {
+			t.Fatalf("after %s: shown %v, with the keys %v", after, d.sideOn, d.sideFocus)
+		}
+	}
+	d.press("esc")
+	is("Esc", true, true)
+	d.press("tab")
+	is("Tab", true, false)
+	d.press("esc")
+	is("Esc in the text", true, false)
+	d.press("down") // ends the wait for a key after Esc
+	d.press("tab")
+	is("a second Tab", true, true)
+	d.press("b")
+	is("b", false, false)
+	d.press("b")
+	is("a second b", true, false)
+	d.press("z")
+	is("z", false, false)
+	d.press("z")
+	is("a second z", true, false)
+
+	d.press("v") // a page has no cursor in its lines
+	x, y := d.startOf("The last ones."), 0
+	for i, l := range strings.Split(d.screen(), "\n") {
+		if strings.Contains(l, "The last ones.") {
+			y = i
+		}
+	}
+	d.press("tab")
+	d.Mouse(x+4, y, "left")
+	d.Mouse(x+4, y, "release")
+	d.settle()
+	is("a click in the text", true, false)
+	if f := d.Frame(); f.CurX != x+4 || f.CurY != y {
+		t.Errorf("the cursor is at %d, %d, not %d, %d", f.CurX, f.CurY, x+4, y)
+	}
+
+	d.press("tab")
+	d.toRow("b.txt")
+	d.press("enter").has("text of b.txt", "README.md")
+	is("Enter", true, false)
+}
+
+func TestButtonsBesideTheFile(t *testing.T) {
+	dir := shelfOf(t)
+	put(t, dir+"/README.md", "First words of it.\n")
+	d := readAt(t, dir, 118, 24)
+	d.has("Text [Page]", openText)
+	d.Resize(117, 24)
+	d.settle()
+	d.hasNot("Text [Page]", openText)
+	d.press("b").has("Text [Page]", openText)
 }

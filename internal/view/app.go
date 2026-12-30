@@ -429,9 +429,9 @@ func (a *App) Resize(w, h int) {
 	was := a.W
 	a.W, a.H = w, h
 	switch {
-	case w >= wide:
+	case a.beside():
 		a.sideOn = !a.sideHid && !a.maxed
-	case was == 0 || was >= wide:
+	case was == 0 || was >= a.besideFrom():
 		a.sideOn, a.sideFocus = false, false
 	}
 	a.relayout(p, min(row, a.body()-1))
@@ -450,7 +450,7 @@ func (a *App) y0() int {
 func (a *App) body() int  { return max(1, a.H-1-a.y0()) }
 func (a *App) mainW() int { return a.W - a.mainX() }
 func (a *App) mainX() int {
-	if a.sideOn && a.W >= wide {
+	if a.sideOn && a.beside() {
 		return a.sideW()
 	}
 	return 0

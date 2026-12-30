@@ -104,7 +104,7 @@ func (a *App) stopHistory() {
 // overText is true if the current line belongs to the text of a file. The
 // other side may have no text there.
 func (a *App) overText() bool {
-	if a.none() || a.mg != nil || a.reading() || a.sideOn && a.W < wide {
+	if a.none() || a.mg != nil || a.reading() || a.sideOn && !a.beside() {
 		return false
 	}
 	f, r, _ := a.row(a.cur)

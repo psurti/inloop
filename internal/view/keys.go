@@ -135,7 +135,7 @@ func (a *App) closeTop() bool {
 		a.msg = "Stopped"
 	case a.pick != nil:
 		a.pick = nil
-	case a.sideOn && a.W < wide:
+	case a.sideOn && !a.beside():
 		a.showSide(false, false)
 	case a.digging != nil:
 		a.stopHistory()
@@ -180,8 +180,8 @@ func (a *App) common(k string) bool {
 		a.showCompare()
 	case "b":
 		on := !a.sideOn
-		a.showSide(on, a.W < wide)
-		if a.W >= wide {
+		a.showSide(on, !a.beside())
+		if a.beside() {
 			a.sideHid = !on
 		}
 	case "{", "}":
@@ -197,7 +197,7 @@ func (a *App) common(k string) bool {
 	case "tab":
 		if !a.sideOn {
 			a.showSide(true, true)
-		} else if a.W < wide {
+		} else if !a.beside() {
 			a.showSide(false, false)
 		} else {
 			a.sideFocus = !a.sideFocus
@@ -575,7 +575,7 @@ func (a *App) Mouse(x, y int, b string) {
 			a.setTab(tabChanges)
 		case x < at[2]:
 			a.setTab(tabHistory)
-		case a.W < wide || a.hub != nil: // the list covers the diff, or leads to others
+		case !a.beside() || a.hub != nil: // the list covers the diff, or leads to others
 			a.setTab(tabCompare)
 		default:
 			a.showCompare()
@@ -586,7 +586,7 @@ func (a *App) Mouse(x, y int, b string) {
 		}
 		a.sideFocus = true
 		a.choose(a.from[a.tab] + (y-y0-1)/a.sideH())
-	case a.sideOn && a.W < wide:
+	case a.sideOn && !a.beside():
 		a.showSide(false, false)
 	default:
 		a.sideFocus = false

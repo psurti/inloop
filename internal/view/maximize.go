@@ -37,7 +37,7 @@ func (a *App) maximize() {
 // restore ends it. The caller recalculates the layout.
 func (a *App) restore() {
 	a.maxed = false
-	a.sideOn = a.W >= wide && !a.sideHid
+	a.sideOn = a.beside() && !a.sideHid
 }
 
 // window gives the screen rows that can be reached by scrolling: the first,

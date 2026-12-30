@@ -17,9 +17,12 @@ AI agents can edit six files before you finish a sip of coffee. `inloop` is the 
 
 ## Install
 
-On macOS and Linux:
+On macOS and Linux, and on Windows in [WSL](https://learn.microsoft.com/windows/wsl/install) with Ubuntu:
 
     curl -fsSL https://raw.githubusercontent.com/psurti/inloop/main/install.sh | sh
+
+On Windows, run this and `inloop` itself in the Ubuntu terminal. `inloop` does not run directly on
+Windows, in PowerShell or the Command Prompt.
 
 This installs the newest [release](#release) as `~/.local/bin/inloop`, after checking its checksum.
 Run it again to update. For another version or folder, put the settings before `sh`, not before `curl`:

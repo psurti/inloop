@@ -480,6 +480,7 @@ func TestChangesAndFilesKeepTheColumn(t *testing.T) {
 	g.Commit("one")
 	g.Write("a.txt", numbered(20, "3=line three", "15=line fifteen"))
 	g.Write("b.txt", numbered(20, "3=line three"))
+	g.Level()
 	d := start(t, g.Dir, 170, 40)
 	d.goTo("line three")
 	d.press("alt+f")

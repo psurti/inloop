@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/psurti/inloop/internal/doc"
 	"github.com/psurti/inloop/internal/git"
 	"github.com/psurti/inloop/internal/testrepo"
 )
@@ -313,5 +314,23 @@ func TestShortKeys(t *testing.T) {
 
 		d.press("enter").hasNot("func Start") // Enter folds the file, also from its code
 		d.press("enter").has("func Start")
+	}
+}
+
+// A name in a file that is staged and edited again leads to the latest edits.
+func TestFollowNamesPrefersUnstaged(t *testing.T) {
+	testrepo.Gopls(t)
+	g := testrepo.New(t)
+	g.Write("lib.go", lib)
+	g.Write("main.go", mainGo("func Start() { Load() }", ""))
+	g.Commit("one")
+	g.Write("lib.go", lib+"\n// staged\n")
+	g.Git("add", "lib.go")
+	g.Write("lib.go", lib+"\n// staged\n// edited\n")
+	g.Write("main.go", mainGo("func Begin() { Load() }", ""))
+	d := start(t, g.Dir, 120, 30)
+	d.put("func Begin", "Load").code("d").reads("Load() int {")
+	if f, _, _ := d.row(d.cur); d.doc != d.changes || f.Path != "lib.go" || f.Group != doc.Unstaged {
+		t.Errorf("it leads to %s, %s", f.Path, f.Group)
 	}
 }

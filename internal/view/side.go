@@ -392,7 +392,10 @@ func (a *App) swapChanges(next *document) {
 		sel++ // every heading has a file below it
 	}
 	a.sel[tabChanges] = sel
-	a.from[tabChanges] = max(0, min(sel-shift, len(now)-max(1, a.body()-1)))
+	rows := max(1, a.body()-1)
+	if a.from[tabChanges] > 0 || sel >= rows { // from the top, newly edited files stay visible
+		a.from[tabChanges] = max(0, min(sel-shift, len(now)-rows))
+	}
 	if sel == 1 {
 		a.from[tabChanges] = 0 // keep the first heading in view
 	}

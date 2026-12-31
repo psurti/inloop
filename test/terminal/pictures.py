@@ -57,6 +57,7 @@ def sample():
     for n,b in (('a.md',(flow,seq)),('b.md',(wide,text,flow)),('c.md',(seq,seq))):
         with open(os.path.join(d,n),'w') as f: f.write('# '+n+'\n\nA flowchart.\n\n'+'\nMore text here.\n\n'.join(b)+'\nThe end.\n')
     with open(os.path.join(d,'z.txt'),'w') as f: f.write('plain\n'*40)
+    for n in os.listdir(d): os.utime(os.path.join(d,n),(1e9,1e9)) # the newest comes first, and a diagram must be at the top
     return d
 if __name__=='__main__':
     random.seed(3); tot=bad=seen=0

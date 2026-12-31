@@ -57,6 +57,7 @@ func TestGoToLine(t *testing.T) {
 	g.Commit("one")
 	g.Write("a.txt", numbered(200, "3=\tt\u00e9 e\u0301x", "50=changed", "150="+long))
 	g.Write("b.txt", "added\n"+numbered(100))
+	g.Level()
 	for _, w := range []int{80, 120, 170} {
 		d := start(t, g.Dir, w, 30)
 		d.hasNot("line 120")
@@ -200,7 +201,8 @@ func TestGoToLineWithoutLines(t *testing.T) {
 		t.Fatal(seen, d.screen())
 	}
 
-	d.press("2", "down", "enter", "home", ":") // a commit's message
+	d.press("2", "down", "enter") // the commit must be open before the next keys
+	d.press("home", ":")          // its message
 	if d.says(noNumbers); d.Typing() {
 		t.Error("the input opens on a message")
 	}

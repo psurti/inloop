@@ -133,7 +133,7 @@ func TestReadingChangesNothing(t *testing.T) {
 	os.Chtimes(filepath.Join(g.Dir, "f3"), later, later) // touched, not changed
 	before := snapshot(t, g.Dir)
 	r := open(t, g.Dir)
-	if got := list(changes(t, r).Files); !slices.Equal(got, []string{"staged M f2 +1 -1", "unstaged M f1 +1 -1", "untracked ? new +0 -0"}) {
+	if got := list(changes(t, r).Files); !slices.Equal(got, []string{"unstaged M f1 +1 -1", "untracked ? new +0 -0", "staged M f2 +1 -1"}) {
 		t.Errorf("listed %q", got)
 	}
 	readAll(t, r)
@@ -179,6 +179,7 @@ func TestProgramsInSettingsDoNotRun(t *testing.T) {
 	os.MkdirAll(h, 0o755)
 	os.WriteFile(filepath.Join(h, "post-index-change"), []byte("#!/bin/sh\necho hook >> '"+ran+"'\n"), 0o755)
 	os.Remove(ran) // the commits above may have run the hook
+	g.Level()
 	r := open(t, g.Dir)
 	later := time.Now().Add(time.Second)
 	os.Chtimes(filepath.Join(g.Dir, ".gitattributes"), later, later)
@@ -208,6 +209,7 @@ func TestOddSettings(t *testing.T) {
 	g.Write("b", "one\n\nthree\n")
 	g.Write("a", "uno\n")
 	g.Write("order", "b\na\n")
+	g.Level()
 	for _, kv := range []string{"diff.noprefix true", "diff.mnemonicPrefix true", "color.ui always", "color.diff always", "diff.context 0", "diff.interHunkContext 9",
 		"diff.orderFile order", "diff.submodule log", "diff.relative true", "diff.suppressBlankEmpty true", "diff.renames copies", "diff.wordRegex .", "diff.algorithm patience",
 		"status.showUntrackedFiles no", "status.relativePaths true", "status.short true", "status.branch true", "core.quotePath true", "core.abbrev 4", "log.date raw", "log.decorate full", "format.pretty oneline", "log.follow true"} {
@@ -311,7 +313,7 @@ func TestConflicts(t *testing.T) {
 	}
 	g.Write("f", "solved\n")
 	g.Git("add", "f")
-	if s := changes(t, r); s.Op == nil || s.Files[0].Group != doc.Staged {
+	if s := changes(t, r); s.Op == nil || s.Files[len(s.Files)-1].Path != "f" || s.Files[len(s.Files)-1].Group != doc.Staged {
 		t.Errorf("after resolving: %+v", s)
 	}
 }
@@ -463,6 +465,7 @@ func TestOneFileFails(t *testing.T) {
 	for _, n := range []string{"a", "b", "c"} {
 		g.Write(n, "2\n")
 	}
+	g.Level()
 	r := open(t, g.Dir)
 	s := changes(t, r)
 	g.Write("b", "1\n") // changes back after the list was made
@@ -493,5 +496,119 @@ func TestSubmodule(t *testing.T) {
 	}
 	if f := s.Files[0].Facts(); len(f) != 1 || !strings.HasPrefix(f[0], "Submodule") {
 		t.Errorf("%q", f)
+	}
+}
+
+func paths(fs []*doc.File) (ps []string) {
+	for _, f := range fs {
+		ps = append(ps, f.Group.String()+" "+f.Path)
+	}
+	return
+}
+
+func TestNewestFirst(t *testing.T) {
+	g := testrepo.New(t)
+	for _, n := range []string{"e1", "e2", "e3", "gone", "s1", "s2", "s3", "again", "t1", "t2"} {
+		g.Write(n, n+"\n")
+	}
+	g.Commit("base")
+	g.Git("checkout", "-q", "-b", "other")
+	g.Write("c1", "theirs\n")
+	g.Write("c2", "theirs\n")
+	g.Commit("theirs")
+	g.Git("checkout", "-q", "main")
+	g.Write("c1", "ours\n")
+	g.Write("c2", "ours\n")
+	g.Commit("ours")
+	g.Try("merge", "other")
+	for _, n := range []string{"s1", "s2", "s3", "t1", "t2"} {
+		g.Write(n, "staged\n")
+	}
+	g.Git("add", "s1", "s2", "s3", "t1", "t2")
+	g.Git("rm", "-q", "--cached", "again") // the file stays, as an untracked one
+	for _, n := range []string{"e1", "e2", "e3", "u1", "u2"} {
+		g.Write(n, "edited\n")
+	}
+	os.Remove(filepath.Join(g.Dir, "gone"))
+	g.Level()
+	for n, age := range map[string]int{"c1": 9, "c2": 8, "e1": 7, "e2": 5, "e3": 6, "u1": 4, "u2": 3, "again": 1, "s1": 30, "s2": 10, "s3": 20, "t1": 15, "t2": 15} {
+		g.Age(n, age)
+	}
+	same := time.Now().Add(-15 * time.Minute)
+	os.Chtimes(filepath.Join(g.Dir, "t1"), same, same)
+	os.Chtimes(filepath.Join(g.Dir, "t2"), same, same)
+	r := open(t, g.Dir)
+	want := []string{"Conflicted c2", "Conflicted c1", "Unstaged e2", "Unstaged e3", "Unstaged e1", "Unstaged gone",
+		"Untracked again", "Untracked u2", "Untracked u1", "Staged s2", "Staged t1", "Staged t2", "Staged s3", "Staged s1", "Staged again"}
+	if got := paths(changes(t, r).Files); !slices.Equal(got, want) {
+		t.Errorf("listed\n%q, not\n%q", got, want)
+	}
+	os.Remove(filepath.Join(g.Dir, "s2")) // its staged version is still there
+	if got := paths(changes(t, r).Files); !slices.Equal(got[len(got)-2:], []string{"Staged again", "Staged s2"}) {
+		t.Errorf("without the file: %q", got)
+	}
+
+	// Commits and comparisons have no such times.
+	c, err := r.Commit("other")
+	if got := paths(c.Files); err != nil || !slices.Equal(got, []string{" c1", " c2"}) {
+		t.Errorf("a commit lists %q, %v", got, err)
+	}
+	got := paths(compared(t, r, "HEAD").Files)
+	if !slices.IsSorted(got) || len(got) < 8 {
+		t.Errorf("a comparison lists %q", got)
+	}
+}
+
+// git gives texts in its own order, whatever the order of the list. Each file
+// must still get its own text.
+func TestLoadInAnyOrder(t *testing.T) {
+	for _, order := range []string{"", "d\nb\nmoved\na\nkind\nc\n"} {
+		for _, staged := range []bool{false, true} {
+			g := testrepo.New(t)
+			names := []string{"a", "b", "c", "d"}
+			for _, n := range names {
+				g.Write(n, "old "+n+"\n")
+			}
+			body := strings.Repeat("a line that stays\n", 20)
+			g.Write("before", body)
+			g.Write("kind", "was a file\n")
+			g.Commit("one")
+			for _, n := range names {
+				g.Write(n, "new "+n+"\n")
+			}
+			os.Remove(filepath.Join(g.Dir, "kind"))
+			os.Symlink("new kind", filepath.Join(g.Dir, "kind"))
+			if staged {
+				g.Git("mv", "before", "moved")
+				g.Write("moved", body+"new moved\n")
+				g.Git("add", "-A")
+				names = append(names, "moved")
+			}
+			for i, n := range names { // the last path is the newest
+				g.Age(n, 20-i)
+			}
+			if order != "" {
+				p := filepath.Join(t.TempDir(), "order")
+				os.WriteFile(p, []byte(order), 0o600)
+				g.Git("config", "diff.orderFile", p)
+			}
+			r := open(t, g.Dir)
+			s := changes(t, r)
+			if len(s.Files) != len(names)+1 || s.Files[0].Path != "kind" || s.Files[1].Path != names[len(names)-1] {
+				t.Fatalf("listed %q", paths(s.Files))
+			}
+			back := slices.Clone(s.Files)
+			slices.Reverse(back)
+			for _, fs := range [][]*doc.File{s.Files, back} {
+				for i, l := range r.Load(s.Head, "", fs) {
+					if l.Err != nil {
+						t.Fatal(fs[i].Path, l.Err)
+					}
+					if got := l.Text.SideLines(1); len(got) == 0 || got[len(got)-1] != "new "+fs[i].Path {
+						t.Errorf("order %q, staged %v: %s has the text %q", order, staged, fs[i].Path, got)
+					}
+				}
+			}
+		}
 	}
 }

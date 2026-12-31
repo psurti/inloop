@@ -5,6 +5,7 @@ package doc
 import (
 	"fmt"
 	"strings"
+	"time"
 )
 
 // Group says where a changed file belongs.
@@ -43,6 +44,8 @@ type File struct {
 	Added, Removed int
 	Counted        bool // false if git gave no counts, or an untracked file has not been read
 	Binary         bool
+	Order          int       // position in git's list, in which git also gives the texts
+	Edited         time.Time // when a file of the uncommitted changes was last modified, or zero if it is not there
 }
 
 // MaxSize is the largest version that is loaded without being asked for.

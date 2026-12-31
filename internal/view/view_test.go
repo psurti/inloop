@@ -623,6 +623,7 @@ func TestLargeFile(t *testing.T) {
 	g := testrepo.New(t)
 	g.Write("a.txt", "a\n")
 	g.Write("big.txt", strings.Repeat("0123456789abcde\n", 6<<16))
+	g.Level()
 	d := start(t, g.Dir, 140, 30)
 	d.has("Large file: no old version, new 6.0 MB. Enter loads it")
 	d.press("c", "c")

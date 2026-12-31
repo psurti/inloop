@@ -61,6 +61,9 @@ Four commands have a short form that means the same:
 | `-r` | `review` | Pull requests on GitHub |
 | `-w` | `watch` | Your changes, kept up to date |
 
+Your changes are listed as conflicted, unstaged, untracked and staged files. In each group, the file
+that was edited last comes first.
+
 To see changes as they are made, for example by a coding agent or another editor:
 
     inloop -w                        # in the current folder's repository

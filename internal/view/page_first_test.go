@@ -302,6 +302,7 @@ func TestFailureOffScreen(t *testing.T) {
 	g := testrepo.New(t)
 	g.Write("a.txt", numbered(200))
 	g.Write("b.md", "# Bee\n")
+	g.Level()
 	d := begin(t, g.Dir, 120, 30)
 	gone, stop := context.WithCancel(context.Background())
 	stop()
@@ -406,6 +407,7 @@ func TestNextChangeWhilePreparing(t *testing.T) {
 	g := testrepo.New(t)
 	g.Write("a.txt", "one\n")
 	g.Write("b.md", "# Bee\n")
+	g.Level()
 	d := start(t, g.Dir, 120, 30)
 	f := d.at("b.md")
 	f.md.parsed = parsed{}

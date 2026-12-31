@@ -756,7 +756,6 @@ func (a *App) schedule() {
 		if len(ids) == 0 {
 			break
 		}
-		sort.Ints(ids) // git answers in the list's order
 		a.loading++
 		d := a.doc
 		load := a.loader(d, ids)

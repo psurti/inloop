@@ -294,6 +294,7 @@ func TestWatchKeepsTheHighlight(t *testing.T) {
 	for _, n := range []string{"c", "d", "e"} {
 		g.Write(n+".txt", "new\n")
 	}
+	g.Level()
 	d := watch(t, g.Dir, 170, 30, false)
 	d.press("tab", "home", "down")
 	at := func(want string) {
@@ -306,7 +307,7 @@ func TestWatchKeepsTheHighlight(t *testing.T) {
 	g.Write("b.txt", "new\n")
 	d.tick()
 	at("d.txt")
-	g.Git("add", "e.txt") // it moves to a group above
+	g.Git("add", "e.txt") // it moves to a group below
 	d.tick()
 	at("d.txt")
 	g.Git("add", "d.txt")
@@ -436,6 +437,7 @@ func TestWatchKeepsOtherFiles(t *testing.T) {
 	g.Write("a.txt", numbered(200, "100=hundred"))
 	g.Write("c.txt", numbered(200, "100=hundred"))
 	g.Write("z.txt", strings.Repeat("z\n", 300))
+	g.Level()
 	d := watch(t, g.Dir, 120, 30, false)
 	d.goTo("hundred")
 	d.press("e")
@@ -743,5 +745,81 @@ func TestWatchKeepsCollapsed(t *testing.T) {
 		if f.collapsed != (f.Path == "a.txt") {
 			t.Errorf("%s is collapsed: %v", f.Path, f.collapsed)
 		}
+	}
+}
+
+// A file that is edited moves to the top of its group, and the reader stays.
+func TestWatchMovesTheNewest(t *testing.T) {
+	g := testrepo.New(t)
+	names := []string{"a.txt", "b.txt", "c.txt", "d.txt", "e.txt"}
+	text := func(n, more string) string {
+		var s strings.Builder
+		for i := range 60 {
+			fmt.Fprintf(&s, "%s line %d\n", n, i)
+		}
+		return s.String() + more
+	}
+	for i, n := range names {
+		g.Write(n, text(n, ""))
+		g.Age(n, 10+i)
+	}
+	d := watch(t, g.Dir, 170, 30, false)
+	d.goTo("c.txt line 30")
+	row := d.cur - d.top
+	stays := func(what, want string) {
+		t.Helper()
+		if !strings.Contains(d.here(), "c.txt line 30") {
+			t.Errorf("%s: now at %q", what, d.here())
+		}
+		if f := d.chosen(); f == nil || f.Path != "c.txt" {
+			t.Errorf("%s: %+v is highlighted", what, f)
+		}
+		if got := d.doc.files[0].Path; got != want {
+			t.Errorf("%s: %s is first, not %s", what, got, want)
+		}
+	}
+	stays("at first", "a.txt")
+	g.Write("e.txt", text("e.txt", "more\n"))
+	d.tick()
+	stays("a file below is edited", "e.txt")
+	if d.cur-d.top != row {
+		t.Errorf("the line moved from row %d to %d", row, d.cur-d.top)
+	}
+	g.Write("c.txt", text("c.txt", "more\n"))
+	d.tick()
+	stays("the reader's file is edited", "c.txt")
+	if d.cur < d.top || d.cur >= d.top+d.body() {
+		t.Error("the line is off the screen")
+	}
+}
+
+// From the top of a long list, newly edited files stay visible.
+func TestWatchShowsTheNewest(t *testing.T) {
+	g := testrepo.New(t)
+	for i := range 60 {
+		g.Write(fmt.Sprintf("f%02d.txt", i), "x\n")
+	}
+	g.Git("add", "-A")
+	g.Write("mine.txt", "x\n")
+	g.Git("add", "-N", "mine.txt")
+	g.Level()
+	d := watch(t, g.Dir, 170, 20, false)
+	d.press("tab", "home")
+	for i, n := range []string{"f40.txt", "f50.txt"} {
+		g.Write(n, "edited\n")
+		d.tick()
+		if f := d.chosen(); f == nil || f.Path != "mine.txt" || d.sel[tabChanges] != i+2 {
+			t.Errorf("%+v is highlighted, at %d", f, d.sel[tabChanges])
+		}
+		if d.from[tabChanges] != 0 || !strings.Contains(d.line(2), "Unstaged") || !strings.Contains(d.line(3), n) {
+			t.Errorf("%s is not at the top of the list:\n%s", n, d.screen())
+		}
+	}
+	d.press("end") // from further down, the highlight keeps its row
+	row, f := d.sel[tabChanges]-d.from[tabChanges], d.chosen().Path
+	g.Write("f20.txt", "edited\n")
+	d.tick()
+	if d.chosen().Path != f || d.sel[tabChanges]-d.from[tabChanges] != row {
+		t.Errorf("%s moved from row %d to %d", f, row, d.sel[tabChanges]-d.from[tabChanges])
 	}
 }

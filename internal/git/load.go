@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/psurti/inloop/internal/doc"
@@ -18,7 +19,7 @@ type Loaded struct {
 
 var errChanged = errors.New("the file changed while it was being read. Press r to refresh")
 
-// Load reads complete diffs. The files must share one group. For a commit or
+// Load reads complete diffs. The files must share one group, in any order. For a commit or
 // a comparison, base and commit name the two sides. Without a commit, base is
 // compared with the working files. For staged files, base is the commit that
 // they were listed against, or "" for the current one.
@@ -43,9 +44,14 @@ func (r *Repo) Load(base, commit string, fs []*doc.File) []Loaded {
 	}
 	// Renames are looked for only where the list named one. Otherwise git could
 	// pair files here that it did not pair there.
+	order := make([]int, len(fs)) // git answers in the order of its list
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortStableFunc(order, func(x, y int) int { return fs[x].Order - fs[y].Order })
 	var plain, moved []int
-	for i, f := range fs {
-		if f.Status == 'R' || f.Status == 'C' {
+	for _, i := range order {
+		if f := fs[i]; f.Status == 'R' || f.Status == 'C' {
 			moved = append(moved, i)
 		} else {
 			plain = append(plain, i)

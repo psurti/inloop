@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 type Repo struct {
@@ -60,6 +61,35 @@ func (r *Repo) Write(name, text string) {
 	p := filepath.Join(r.Dir, name)
 	os.MkdirAll(filepath.Dir(p), 0o755)
 	if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+		r.T.Fatal(err)
+	}
+}
+
+// Age sets when a file was last modified, in minutes before now.
+func (r *Repo) Age(name string, minutes int) {
+	r.T.Helper()
+	at := time.Now().Add(-time.Duration(minutes) * time.Minute)
+	if err := os.Chtimes(filepath.Join(r.Dir, name), at, at); err != nil {
+		r.T.Fatal(err)
+	}
+}
+
+// Level gives all files the same time, so that changes are listed in git's order.
+func (r *Repo) Level() {
+	r.T.Helper()
+	at := time.Now()
+	err := filepath.WalkDir(r.Dir, func(p string, e os.DirEntry, err error) error {
+		switch {
+		case err != nil:
+			return err
+		case e.Name() == ".git" && e.IsDir():
+			return filepath.SkipDir
+		case e.Type()&os.ModeSymlink != 0: // it would set the time of the target
+			return nil
+		}
+		return os.Chtimes(p, at, at)
+	})
+	if err != nil {
 		r.T.Fatal(err)
 	}
 }

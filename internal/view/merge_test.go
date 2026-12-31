@@ -37,6 +37,7 @@ func conflict(t *testing.T) *testrepo.Repo {
 	g.Commit("ours")
 	g.Try("merge", "feature")
 	g.Write("z.txt", "unstaged change\n")
+	g.Level()
 	return g
 }
 

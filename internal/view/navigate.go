@@ -582,8 +582,8 @@ func (a *App) jump(s *site, dir string, to lsp.Spot, text string) {
 	}
 	if d := a.live(a.origin()); a.siteOf(d) == s {
 		p := inside(dir, to.Path)
-		for i := len(d.files) - 1; i >= 0 && p != ""; i-- { // an unstaged version comes after the staged one
-			if f := d.files[i]; f.Path == p && !f.message && !f.Binary && f.New().Exists() {
+		for i, f := range d.files { // an unstaged version comes before the staged one
+			if p != "" && f.Path == p && !f.message && !f.Binary && f.New().Exists() {
 				a.enterDoc(d)
 				g.file = i
 				a.goal = g

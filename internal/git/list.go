@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"errors"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -18,7 +19,8 @@ type State struct {
 	Files        []*doc.File
 }
 
-// Changes lists uncommitted files: conflicted, staged, unstaged, untracked.
+// Changes lists uncommitted files: conflicted, unstaged, untracked, staged. In
+// each group, the one that was modified last comes first.
 func (r *Repo) Changes() (*State, error) {
 	out, err := r.git("status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all")
 	if err != nil {
@@ -84,7 +86,7 @@ func (r *Repo) Changes() (*State, error) {
 		}
 	}
 	r.markers(conflicts)
-	s.Files = conflicts
+	var ready, edits []*doc.File
 	var skip []string
 	if len(conflicts) > 0 {
 		skip = append(skip, "--", ".")
@@ -97,11 +99,10 @@ func (r *Repo) Changes() (*State, error) {
 		if s.Head != "" { // the user can switch to another commit at any time
 			cached = append(cached, s.Head)
 		}
-		fs, err := r.list(r.Top, doc.Staged, append(cached, skip...)...)
-		if err != nil {
+		var err error
+		if ready, err = r.list(r.Top, doc.Staged, append(cached, skip...)...); err != nil {
 			return nil, err
 		}
-		s.Files = append(s.Files, fs...)
 	}
 	if len(unstaged) > 0 {
 		fs, err := r.list(r.Top, doc.Unstaged, skip...)
@@ -111,12 +112,30 @@ func (r *Repo) Changes() (*State, error) {
 		for _, f := range fs {
 			// git diff also names files that were touched but not changed.
 			if unstaged[f.Path] || unstaged[f.OldPath] {
-				s.Files = append(s.Files, f)
+				edits = append(edits, f)
 			}
 		}
 	}
-	s.Files = append(s.Files, loose...)
+	// What the user works on comes first. There can be hundreds of staged files.
+	for _, fs := range [][]*doc.File{conflicts, edits, loose, ready} {
+		r.newestFirst(fs)
+		s.Files = append(s.Files, fs...)
+	}
 	return s, nil
+}
+
+// newestFirst sorts files by when they were last modified. Those that are gone
+// come last. git does not record when a file was staged.
+func (r *Repo) newestFirst(fs []*doc.File) {
+	for _, f := range fs {
+		if (f.Group == doc.Staged || f.Group == doc.Unstaged) && !f.New().Exists() {
+			continue // another file may be at its path now
+		}
+		if i, err := os.Lstat(r.Working(f.Path)); err == nil {
+			f.Edited = i.ModTime()
+		}
+	}
+	slices.SortStableFunc(fs, func(x, y *doc.File) int { return y.Edited.Compare(x.Edited) })
 }
 
 func (r *Repo) workingVersion(path string) (doc.Version, bool) {
@@ -184,7 +203,7 @@ func (r *Repo) list(dir string, g doc.Group, args ...string) ([]*doc.File, error
 				return nil, errors.New("git diff: unexpected output")
 			}
 			i++
-			f := &doc.File{Path: t[i], OldPath: t[i], Group: g, Status: m[4][0]}
+			f := &doc.File{Path: t[i], OldPath: t[i], Group: g, Status: m[4][0], Order: len(fs)}
 			if (f.Status == 'R' || f.Status == 'C') && i+1 < len(t) {
 				i++
 				f.Path = t[i]

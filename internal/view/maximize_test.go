@@ -21,6 +21,7 @@ func maxRepo(t *testing.T) *testrepo.Repo {
 		}
 		g.Write(n+".txt", s.String())
 	}
+	g.Level()
 	return g
 }
 

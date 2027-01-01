@@ -3,7 +3,8 @@ package view
 import "sort"
 
 // maximizing shows one file alone, without the sidebar. It is always the file
-// of the current line, so a move to another file shows that one instead.
+// of the current line, so a move to another file shows that one instead. In side
+// by side, a file with text on one side only takes the full width.
 type maximizing struct {
 	maxed  bool
 	maxAt  place // where it began

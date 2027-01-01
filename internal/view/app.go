@@ -483,6 +483,7 @@ func (a *App) config() config {
 	} else {
 		c.cols = w - gutterUni
 	}
+	c.lone = c.split && a.maxed && !a.doc.list
 	c.cols, c.one = max(c.cols, 8), max(w-gutter, 8)
 	return c
 }
@@ -506,10 +507,10 @@ func (a *App) mark() place {
 	return a.placeAt(a.cur)
 }
 
-// textSide is the side to restore together with a place. In unified, a.side
-// does not say which text the cursor is on.
+// textSide is the side to restore together with a place. In unified, and in a
+// file across the full width, a.side does not say which text the cursor is on.
 func (a *App) textSide(p place) int {
-	if !a.cfg.split && p.kind == kCode {
+	if p.kind == kCode && (!a.cfg.split || a.cfg.lone && p.file < len(a.doc.files) && a.doc.files[p.file].lone()) {
 		return p.side
 	}
 	return a.side
@@ -629,8 +630,8 @@ func (a *App) relayout(p place, row int) {
 		if c.cols != a.cfg.cols || c.one != a.cfg.one {
 			wraps.Clear()
 		}
-		if c.split && !a.cfg.split && p.kind == kCode { // stay on the same text
-			a.side = p.side
+		if c.split { // stay on the same text
+			a.side = a.textSide(p)
 		}
 		a.cfg = c
 		a.lay = make([]*fileLayout, len(fs))
@@ -1109,6 +1110,9 @@ func (a *App) swap(w *swap, tries int) {
 		return
 	}
 	p, row := a.mark(), a.cur-a.top
+	if a.cfg.split {
+		a.side = a.textSide(p) // the file can get a second side
+	}
 	old := a.doc
 	hadPlace := !a.none()
 	from := a.heirs(next.files, to)

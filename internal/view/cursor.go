@@ -25,12 +25,10 @@ func (a *App) sideOf(fi int, r *vrow) int {
 		return a.doc.files[fi].sides(false)[0]
 	case r.kind == kPage:
 		return a.side
-	case r.one:
-		return 1
-	case a.cfg.split:
-		return a.side
-	case r.kind == kCode && r.b < 0:
+	case r.kind == kCode && r.b < 0 && (r.one || !a.cfg.split):
 		return 0
+	case a.cfg.split && !r.one:
+		return a.side
 	}
 	return 1
 }

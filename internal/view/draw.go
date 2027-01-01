@@ -391,7 +391,8 @@ func (a *App) drawRow(f *Frame, x, y, w, fi int, r *vrow, in int, c look) {
 		case d.message:
 			a.drawMessage(f, x, y, w, d, r, in, c)
 		case r.one:
-			a.drawSideCode(f, x, y, w, d, r, r.b, 1, in, c)
+			side := a.sideOf(fi, r)
+			a.drawSideCode(f, x, y, w, d, r, r.line(side), side, in, c)
 		case a.cfg.split:
 			half := (w - 1) / 2
 			a.drawSideCode(f, x, y, half, d, r, r.a, 0, in, c)

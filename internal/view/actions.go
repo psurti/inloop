@@ -56,10 +56,7 @@ func (a *App) copyLines() {
 			if r.kind != kCode {
 				continue
 			}
-			l := r.b
-			if a.cfg.split && a.side == 0 || l < 0 && !a.cfg.split {
-				l = r.a
-			}
+			l := r.line(a.sideOf(fi, r))
 			if l < 0 {
 				continue
 			}

@@ -67,7 +67,7 @@ type vrow struct {
 	h          int32
 	kind       uint8
 	change     bool
-	one        bool // one column in every layout
+	one        bool // one column of text across the full width
 }
 
 type fileLayout struct {
@@ -87,6 +87,7 @@ type config struct {
 	look        page.Look // the colours of pictures
 	paper       bool      // pages look like those of Markdown Reader
 	wide        bool      // there is room for two pages
+	lone        bool      // text without another side takes the full width
 }
 
 func (c config) width(r *vrow) int {
@@ -168,6 +169,21 @@ func rowStart(t *doc.Text, l int32, in, cols int) (from, col int) {
 	return
 }
 
+// lone is true if all lines are on the same side, as in a new or deleted file.
+func (f *file) lone() bool {
+	if !f.hasText() {
+		return false
+	}
+	var has [2]bool
+	for _, u := range f.text.Units {
+		has[0], has[1] = has[0] || u.O >= 0, has[1] || u.N >= 0
+		if has[0] && has[1] {
+			return false
+		}
+	}
+	return has[0] || has[1]
+}
+
 const around = 3 // unchanged lines shown next to a change
 
 func (f *file) layout(c config) *fileLayout {
@@ -225,6 +241,7 @@ func (f *file) layout(c config) *fileLayout {
 	if len(t.Starts) == 0 && !(t.One && len(t.Units) > 0) {
 		return L
 	}
+	single := c.lone && f.lone()
 	code := func(from, to int32) {
 		if from >= to {
 			return
@@ -234,6 +251,13 @@ func (f *file) layout(c config) *fileLayout {
 			for i := from; i < to; i++ {
 				l := t.Units[i].N
 				add(vrow{unit: i, a: l, b: l, h: height(t, l, c.one), kind: kCode, change: change, one: true})
+			}
+			return
+		}
+		if single {
+			for i := from; i < to; i++ {
+				u := t.Units[i]
+				add(vrow{unit: i, a: u.O, b: u.N, h: height(t, max(u.O, u.N), c.one), kind: kCode, change: change, one: true})
 			}
 			return
 		}

@@ -293,20 +293,25 @@ func (a *App) choose(i int) {
 			return
 		}
 		a.sel[a.tab] = i
-		a.leaveSide()
-		a.closeSearch()
-		a.pick = nil
-		if a.tab == tabCompare {
-			a.backToCompare()
-		} else {
-			a.showChanges()
-		}
-		a.rowTo(fi)
+		a.chooseFile(fi)
 		return
 	}
 	a.sel[2] = i
 	a.leaveSide()
 	a.openCommit(a.entries[i].ID)
+}
+
+// chooseFile goes to a file of the document that belongs to the tab.
+func (a *App) chooseFile(fi int) {
+	a.leaveSide()
+	a.closeSearch()
+	a.pick = nil
+	if a.tab == tabCompare {
+		a.backToCompare()
+	} else {
+		a.showChanges()
+	}
+	a.rowTo(fi)
 }
 
 // leaveSide gives the keys to the diff, and uncovers it.

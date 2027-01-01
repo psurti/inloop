@@ -4,7 +4,7 @@ usage: go build -tags inloopdebug -o inloop-debug . && python3 test/terminal/scr
 import json,random,subprocess,sys
 from inloop import *
 random.seed(7); tot=bad=0
-keys=['\x0e']*3+['\x16','\x1b[B','\x10','\x1b[5~','n','n','p',']','[','f','s','b','\r','e','E','c','\x1b[H','\x1b[F','\x1b[<65;60;10M','\x1b[<64;60;10M','\x1b[<0;60;12M\x1b[<0;60;12m','\x1b[<0;30;8M\x1b[<0;30;8m','/line\r',':12:3\r',':900\r',':4','\x07','?','2','1','3','\r','}','{','m','z','r','t','T','v','v','\x1bv','\x1b>','\x1b[C','\x1b[C','\x1b[D','\x01','\x05','\x1bf','\x1bb','\x1b[1;3C','x','C','N','P','\t','\x1b[<0;38;9M\x1b[<32;55;9M\x1b[<0;55;9m']
+keys=['\x0e']*3+['\x16','\x1b[B','\x10','\x1b[5~','n','n','p',']','[','f','s','b','\r','e','E','c','\x1b[H','\x1b[F','\x1b[<65;60;10M','\x1b[<64;60;10M','\x1b[<0;60;12M\x1b[<0;60;12m','\x1b[<0;30;8M\x1b[<0;30;8m','/line\r','F','Fa\x1b[B\r','Fo\x07',':12:3\r',':900\r',':4','\x07','?','2','1','3','\r','}','{','m','z','r','t','T','v','v','\x1bv','\x1b>','\x1b[C','\x1b[C','\x1b[D','\x01','\x05','\x1bf','\x1bb','\x1b[1;3C','x','C','N','P','\t','\x1b[<0;38;9M\x1b[<32;55;9M\x1b[<0;55;9m']
 for repo in sys.argv[1:]:
   for apple in (True,False):
     for w,h in ((120,30),(200,50),(90,24)):

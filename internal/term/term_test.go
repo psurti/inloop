@@ -4,10 +4,14 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gdamore/tcell/v3"
 
+	"github.com/psurti/inloop/internal/colour"
+	"github.com/psurti/inloop/internal/git"
 	"github.com/psurti/inloop/internal/page"
+	"github.com/psurti/inloop/internal/testrepo"
 	"github.com/psurti/inloop/internal/view"
 )
 
@@ -96,4 +100,53 @@ func TestDetect(t *testing.T) {
 			t.Errorf("%+v: %v", x, got)
 		}
 	}
+}
+
+// Pasted text goes into the filter, and never acts as commands.
+func TestPaste(t *testing.T) {
+	g := testrepo.New(t)
+	g.Write("a q.txt", "x\n")
+	r, err := git.Open(t.Context(), g.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := view.New(r, colour.TreeSitter, view.Hooks{})
+	a.Resize(170, 20)
+	a.Start()
+	for end := time.Now().Add(10 * time.Second); !strings.Contains(shown(a), "a q.txt"); time.Sleep(5 * time.Millisecond) {
+		if a.Run(); time.Now().After(end) {
+			t.Fatalf("no list of files:\n%s", shown(a))
+		}
+	}
+	h := &handler{a: a}
+	key := func(k tcell.Key, s string) { h.handle(tcell.NewEventKey(k, s, tcell.ModNone)) }
+	paste := func() {
+		h.handle(tcell.NewEventPaste(true))
+		key(tcell.KeyRune, "a")
+		key(tcell.KeyEnter, "")
+		key(tcell.KeyRune, "q")
+		key(tcell.KeyTab, "")
+		h.handle(tcell.NewEventPaste(false))
+	}
+	if paste(); a.Quit || a.Typing() {
+		t.Fatal("pasted text acts as commands")
+	}
+	key(tcell.KeyRune, "F")
+	if paste(); a.Quit || !a.Typing() || !strings.Contains(shown(a), "Filter: a q \u2588  1 file") {
+		t.Errorf("after pasting into the filter:\n%s", shown(a))
+	}
+	if key(tcell.KeyEnter, ""); a.Typing() {
+		t.Error("Enter after pasting does not open the match")
+	}
+}
+
+func shown(a *view.App) string {
+	f := a.Frame()
+	var b strings.Builder
+	for i, c := range f.C {
+		if b.WriteString(c.S); i%f.W == f.W-1 {
+			b.WriteByte('\n')
+		}
+	}
+	return b.String()
 }

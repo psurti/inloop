@@ -853,6 +853,9 @@ func anything(t *testing.T, seed int64) {
 		if r.Intn(40) == 0 {
 			d.goAnywhere(r)
 		}
+		if r.Intn(40) == 0 {
+			d.filterAnywhere(r)
+		}
 		row, view, before := d.cur-d.top, false, d.doc
 		searching := d.Typing()
 		switch r.Intn(13) {

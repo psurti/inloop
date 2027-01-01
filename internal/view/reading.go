@@ -500,7 +500,7 @@ func (a *App) readingKey(k string) bool {
 			return false
 		}
 		a.msg = notCompared
-	case "f":
+	case "f", "F":
 		a.msg = notCompared
 	case "s":
 		a.msg = notCompared

@@ -17,7 +17,7 @@ type lineInput struct {
 const noNumbers = "There are no numbered lines here"
 
 // Typing is true while keys are text and not commands.
-func (a *App) Typing() bool { return a.searching || a.toLine.open }
+func (a *App) Typing() bool { return a.searching || a.toLine.open || a.sift.open }
 
 // hold runs fn, which something in the background has brought. While the
 // reader types, it waits: the rest of the text must not become commands.

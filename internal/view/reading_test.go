@@ -114,7 +114,7 @@ func TestReadHomePath(t *testing.T) {
 func TestReadingKeys(t *testing.T) {
 	d := readAt(t, shelfOf(t, "a.go")+"/a.go", 120, 24)
 	for k, want := range map[string]string{
-		"2": noRepo, "3": noRepo, "R": noRepo, "f": notCompared, "n": notCompared, "p": notCompared, "s": notCompared,
+		"2": noRepo, "3": noRepo, "R": noRepo, "f": notCompared, "F": notCompared, "n": notCompared, "p": notCompared, "s": notCompared,
 	} {
 		d.press(k)
 		d.says(want)

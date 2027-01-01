@@ -129,6 +129,10 @@ func (a *App) drawBottom(f *Frame) {
 	case a.toLine.open:
 		f.text(0, y, a.W, a.lineText(), stPanel)
 		return
+	case a.sift.open:
+		a.renewFilter()
+		f.text(0, y, a.W, a.filterLine(), stPanel)
+		return
 	case a.ask != nil:
 		msg, st.FG = a.ask.text, fgWarn
 	case a.esc:
@@ -701,6 +705,13 @@ func (a *App) drawSide(f *Frame) {
 	}
 	if a.reading() {
 		a.drawShelf(f, y0+1, w-1)
+	} else if a.sift.open {
+		a.renewFilter()
+		if s := &a.sift; s.sel >= 0 {
+			a.drawRows(f, y0+1, w-1, s.rows, s.doc, s.sel, s.from, a.siftRows())
+		} else {
+			f.text(1, y0+1, w-1, "No file matches", stMuted)
+		}
 	} else if a.tab == tabHistory {
 		a.drawHistory(f, y0+1, w-1)
 	} else if a.inPulls() {
@@ -740,14 +751,19 @@ func (a *App) drawFiles(f *Frame, y, w int) {
 		}
 	}
 	a.from[t] = max(0, min(a.from[t], len(it)-1))
-	for i := 0; i < a.sideRows() && a.from[t]+i < len(it); i++ {
-		k := a.from[t] + i
+	a.drawRows(f, y, w, it, l, a.sel[t], a.from[t], a.sideRows())
+}
+
+// drawRows draws some entries of a list of files.
+func (a *App) drawRows(f *Frame, y, w int, it []item, l *document, sel, from, rows int) {
+	for i := 0; i < rows && from+i < len(it); i++ {
+		k := from + i
 		if it[k].file < 0 {
 			f.text(1, y+i, w, it[k].head, Style{FG: fgMuted, BG: bgPanel, Bold: true})
 			continue
 		}
 		d := l.files[it[k].file]
-		s, m := a.entryLook(k == a.sel[t])
+		s, m := a.entryLook(k == sel)
 		f.fill(0, y+i, w, s)
 		add, del := counts(d)
 		c := strings.TrimSpace(add + " " + del)
@@ -859,7 +875,7 @@ func (a *App) helpLines() []help {
 		{"1  2", "Changes, History"}, {"3", third}, {"b", "show or hide the sidebar"},
 		{"{  }, or drag its edge", "narrower, wider sidebar"}, {"Tab", "between sidebar and diff"},
 		{"/  Ctrl+S  Ctrl+R", "search; again for next, previous"},
-		{":", "go to a line, such as 120 or 120:8"},
+		{":", "go to a line, such as 120 or 120:8"}, {"F", "find a file of the list by name"},
 		{"f", "changed lines or full files"}, {"s", "side by side or unified; on a page, one or two"},
 		{"v", "a page of a Markdown file or description, or its text"},
 		{"R", "resolve the conflicts of a file"},

@@ -158,6 +158,7 @@ type App struct {
 
 	search
 	toLine   lineInput
+	sift     filter
 	barMarks []bool
 	barFrom  int          // the row that its marks begin with
 	stale    bool         // a background task changed what the layout depends on
@@ -429,14 +430,18 @@ func (a *App) Resize(w, h int) {
 	was := a.W
 	a.W, a.H = w, h
 	switch {
+	case a.beside() && a.sift.open:
 	case a.beside():
 		a.sideOn = !a.sideHid && !a.maxed
 	case was == 0 || was >= a.besideFrom():
 		a.sideOn, a.sideFocus = false, false
+		a.sift.was.on = false
+		defer a.closeFilter()
 	}
 	a.relayout(p, min(row, a.body()-1))
 	a.schedule()
 	a.watchLine()
+	a.showSift()
 }
 
 // y0 is the first screen row of the main area. A row above it says that a

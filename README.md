@@ -148,6 +148,7 @@ Press `?` for all keys. The main ones:
 | Ctrl+A, Ctrl+E | Start and end of the line |
 | `x` | Side by side: the old or the new side, for the cursor and for copying with `y` |
 | `/` or Ctrl+S | Search |
+| `F` | Find a file by a part of its path, in your changes, a comparison or the open pull request. The list narrows as you type: `rule json` finds paths with both words. Enter opens the file, and Esc goes back |
 | `:` | Go to a line of the file at the cursor. Type `120`, or `120:8` for a column too, and Enter. Backspace leads back |
 | `o` | Open the file in the editor git uses, at the cursor in Vim and VS Code, and at the line in others |
 | `B` | Show the message of the commit that last changed the line. The bottom line names that commit when the cursor rests. Enter opens it at that line, and Backspace leads back. `B` on its old text goes further back |

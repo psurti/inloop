@@ -37,7 +37,7 @@ var (
 	// The longest tests of internal/view start first, so that none of them is left over at the end.
 	long = []string{"TestAnything0", "TestAnything1", "TestAnything2", "TestAnything3", "TestAnything4", "TestSendTrouble", "TestWriteTwice"}
 	// These tests of internal/view fail if inloop is slow.
-	timed = []string{"TestLargePage", "TestReadingIsQuick", "TestLongLineWithATab", "TestLargeConflict", "TestReviewHangs", "TestBlameEndsWithInloop"}
+	timed = []string{"TestLargePage", "TestReadingIsQuick", "TestLongLineWithATab", "TestLargeConflict", "TestReviewHangs", "TestBlameEndsWithInloop", "TestFilterSpeed"}
 )
 
 // test is one test of a package in split.

@@ -45,6 +45,13 @@ func (a *App) Key(k string) {
 		a.lineKey(k)
 		return
 	}
+	if a.sift.open {
+		if strings.HasPrefix(k, "esc ") {
+			k = "esc"
+		}
+		a.filterKey(k)
+		return
+	}
 	if a.prefix {
 		a.prefix = false
 		a.navKey(k)
@@ -216,6 +223,8 @@ func (a *App) common(k string) bool {
 		a.switchTheme()
 	case "f":
 		a.toggleFull()
+	case "F":
+		a.startFilter()
 	case "R":
 		a.resolveCurrent()
 	case "B":
@@ -521,6 +530,9 @@ func (a *App) Mouse(x, y int, b string) {
 		}
 		return
 	}
+	if a.sift.open && a.filterMouse(x, y, b) {
+		return
+	}
 	sideW, y0 := a.sideW(), a.y0()
 	inBody := y >= y0 && y < a.H-1
 	inSide := a.sideOn && x < sideW && inBody
@@ -570,16 +582,7 @@ func (a *App) Mouse(x, y int, b string) {
 	case a.sideOn && (x == sideW-1 || x == sideW):
 		a.dragging = true
 	case inSide && y == y0:
-		switch at := a.tabAt(); {
-		case x < at[1]:
-			a.setTab(tabChanges)
-		case x < at[2]:
-			a.setTab(tabHistory)
-		case !a.beside() || a.hub != nil: // the list covers the diff, or leads to others
-			a.setTab(tabCompare)
-		default:
-			a.showCompare()
-		}
+		a.clickTab(x)
 	case inSide:
 		if a.searching {
 			a.closeSearch()
@@ -591,6 +594,19 @@ func (a *App) Mouse(x, y int, b string) {
 	default:
 		a.sideFocus = false
 		a.click(x, a.top+y-y0)
+	}
+}
+
+func (a *App) clickTab(x int) {
+	switch at := a.tabAt(); {
+	case x < at[1]:
+		a.setTab(tabChanges)
+	case x < at[2]:
+		a.setTab(tabHistory)
+	case !a.beside() || a.hub != nil: // the list covers the diff, or leads to others
+		a.setTab(tabCompare)
+	default:
+		a.showCompare()
 	}
 }
 

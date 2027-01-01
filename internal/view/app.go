@@ -175,6 +175,7 @@ func New(repo *git.Repo, engine colour.Engine, h Hooks) *App {
 		a.tab = tabCompare
 	}
 	a.hub = h.Review
+	a.grace = 2 * time.Second
 	a.net, a.hangUp = context.WithCancel(context.Background())
 	a.changes = &document{empty: "Loading"}
 	a.later = func(d time.Duration, fn func()) { time.AfterFunc(d, fn) }

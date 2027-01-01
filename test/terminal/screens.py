@@ -62,7 +62,7 @@ for apple in (True,False):
         if b or r.row(what)<0 or r.row(ASK)>=0 or ASK.encode() in r.raw: wrong.append((what,b[:2]))
     if not r.ready(): wrong.append('not ready')
     r.read(.5); see('Not here yet'); see('review')
-    r.key('\r',1); see('Permission denied')
+    r.key('\x0e'); r.key('\r',1); see('Permission denied')
     r.key('3'); r.key('\x0e'); r.key('\r',1); see('This is a draft')
     see('\u25b8 Folded'); see('Name \u2502 Size')
     r.key('/Folded\r',.3); r.key('\r',.3); see('\u25be Folded'); see('In a list'); r.key('v',.3); see('<summary>'); r.key('v',.3); see('In a list')

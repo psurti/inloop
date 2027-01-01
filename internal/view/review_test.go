@@ -17,7 +17,7 @@ import (
 )
 
 // beginReview starts inloop as with review.
-func beginReview(t testing.TB, dir string, w, h int) *driver {
+func beginReview(t testing.TB, dir string, w, h int, grace ...time.Duration) *driver {
 	t.Helper()
 	r, err := git.Open(context.Background(), dir)
 	if err != nil {
@@ -27,10 +27,12 @@ func beginReview(t testing.TB, dir string, w, h int) *driver {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return beginPulls(t, r, c, 0, w, h)
+	return beginPulls(t, r, c, 0, w, h, grace...)
 }
 
-func beginPulls(t testing.TB, r *git.Repo, c *github.Client, first, w, h int) *driver {
+// beginPulls lets the list wait as long as it takes for the pull requests that
+// wait for a review, unless a test sets a limit.
+func beginPulls(t testing.TB, r *git.Repo, c *github.Client, first, w, h int, grace ...time.Duration) *driver {
 	t.Helper()
 	d := &driver{t: t}
 	d.App = New(r, colour.TreeSitter, Hooks{
@@ -42,6 +44,10 @@ func beginPulls(t testing.TB, r *git.Repo, c *github.Client, first, w, h int) *d
 		Pull:    first,
 	})
 	t.Cleanup(func() { d.Close(); close(d.paint) })
+	if d.grace != 2*time.Second {
+		t.Errorf("the list waits %v for the reviews, want 2 seconds", d.grace)
+	}
+	d.grace = append(grace, time.Minute)[0]
 	d.Resize(w, h)
 	d.Start()
 	return d
@@ -98,12 +104,16 @@ func TestReviewKeys(t *testing.T) {
 			if w > wide {
 				d.has("Choose a pull request")
 			}
-			d.press("Y")
+			d.press("Y") // the one that waits for the user is at the top
+			if d.clip != "https://github.com/acme/app/pull/1" {
+				t.Error(d.clip)
+			}
+			d.press("down", "Y") // and the draft at the bottom
 			if d.clip != "https://github.com/acme/app/pull/2" {
 				t.Error(d.clip)
 			}
 			d.press("o").has("Open the pull request first")
-			d.press("down", "down", "up", "down")
+			d.press("up", "up", "down", "up")
 			if d.cmpDoc != nil {
 				t.Error("moving opened something")
 			}
@@ -148,7 +158,7 @@ func TestReviewKeys(t *testing.T) {
 			d.has("The second")
 			d.press("enter")
 			same("after Enter on the open one")
-			d.press("3", "home", "enter").has("in second", "This is a draft")
+			d.press("3", "end", "enter").has("in second", "This is a draft")
 			d.hasNot("also first")
 
 			d.press("1")
@@ -162,8 +172,8 @@ func TestReviewKeys(t *testing.T) {
 			if d.tab != tabCompare || !d.sideFocus {
 				t.Error("a click on the tab does not show the list")
 			}
-			d.Mouse(3, 5, "left") // the second entry
-			d.Mouse(3, 5, "release")
+			d.Mouse(3, 3, "left") // the first entry
+			d.Mouse(3, 3, "release")
 			d.settle()
 			d.has("The first", "What it does")
 			d.press("?", "down", "down", "down", "down").has("the open pull request, or the list")

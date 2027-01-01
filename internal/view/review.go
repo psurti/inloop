@@ -1,6 +1,7 @@
 package view
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -20,8 +21,10 @@ import (
 type reviewing struct {
 	hub       *github.Client // nil unless inloop was started with review
 	pulls     []github.Pull
-	waits     map[int]bool // those that wait for the user's review
-	more      bool         // there are more than the list holds
+	waits     map[int]bool  // those that wait for the user's review
+	waitN     int           // goes up when they are asked for
+	grace     time.Duration // how long the list waits for them
+	more      bool          // there are more than the list holds
 	answered  bool
 	listErr   string
 	pulling   bool      // the list, or a new version of the open one, is being read
@@ -144,13 +147,27 @@ func (a *App) readPulls() {
 		return
 	}
 	a.pulling = true
+	a.waitN++
+	n, known := a.waitN, make(chan struct{})
 	a.overNet(func() {
+		defer close(known)                              // after the answer is posted, so that the list finds it
 		if m, err := a.hub.Waiting(a.net); err == nil { // the list is useful without it
-			a.post(func() { a.waits = m })
+			a.post(func() {
+				if n == a.waitN { // not asked again
+					a.waits = m
+				}
+			})
 		}
 	})
+	grace := a.grace
 	a.overNet(func() {
 		ps, more, err := a.hub.List(a.net)
+		if err == nil { // its order depends on them, and rows must not move later
+			select {
+			case <-known:
+			case <-time.After(grace):
+			}
+		}
 		a.post(func() {
 			first := !a.answered
 			a.answered = true
@@ -218,8 +235,22 @@ func (a *App) saidFresh() {
 	}
 }
 
+// pullGroup is the place of a pull request's group in the list: those that wait
+// for the user's review, the others, and drafts.
+func (a *App) pullGroup(p github.Pull) int {
+	switch {
+	case p.Draft:
+		return 2
+	case a.waits[p.Number]:
+		return 0
+	}
+	return 1
+}
+
 // swapPulls puts in a new list and keeps the highlight on its pull request.
+// Each group stays in GitHub's order, the newest first.
 func (a *App) swapPulls(ps []github.Pull, more bool) {
+	slices.SortStableFunc(ps, func(p, q github.Pull) int { return cmp.Compare(a.pullGroup(p), a.pullGroup(q)) })
 	t := tabCompare
 	n := 0
 	if a.sel[t] < len(a.pulls) {

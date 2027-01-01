@@ -109,6 +109,9 @@ installed and logged in:
     inloop review https://github.com/owner/name           # of any project, without a clone
     inloop review https://github.com/owner/name/pull/7    # and open that one
 
+Pull requests that wait for your review are at the top of the list, and drafts at the bottom. The newest
+come first among each.
+
 Descriptions are shown as pages, with their HTML formatted. Enter opens a folded section.
 The text above says whether the tests and other checks pass, and names those that failed. `Y` on
 a name copies the address of its log.

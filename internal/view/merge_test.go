@@ -290,6 +290,45 @@ func TestOutside(t *testing.T) {
 	d.has("Nothing was written", "the conflict has ended")
 }
 
+// A file that is resolved as a whole has no result to save, but it can be read
+// again.
+func TestOutsideWhole(t *testing.T) {
+	g := conflict(t)
+	d := start(t, g.Dir, 120, 40)
+	d.sel[tabChanges] = 3 // gone.txt in the sidebar
+	d.press("1", "R")
+	d.has("Resolving gone.txt", "Delete the file (feature)")
+	g.Write("gone.txt", "another program\n")
+	d.press(".", "W")
+	d.has("Changed outside inloop: another program changed the file. R reads the file again, Esc stays")
+	d.press("esc")
+	d.has("Resolving gone.txt", "\u2713 . Delete the file")
+	if read(t, g, "gone.txt") != "another program\n" {
+		t.Error("the other program's text is gone")
+	}
+	d.press("W", "R")
+	d.has("Resolving gone.txt", "Read again")
+	d.hasNot("\u2713")
+	d.press(",", "W")
+	d.has("gone.txt is resolved")
+	if read(t, g, "gone.txt") != "another program\n" {
+		t.Error("the kept file is not the one that was read again")
+	}
+}
+
+func TestOutsideWholeEnded(t *testing.T) {
+	g := conflict(t)
+	d := start(t, g.Dir, 120, 40)
+	d.sel[tabChanges] = 3 // gone.txt in the sidebar
+	d.press("1", "R", ".")
+	g.Git("merge", "--abort")
+	d.press("W")
+	d.has("the conflict has ended. R reads the file again")
+	d.press("R")
+	d.has("git records no conflict for this file")
+	d.hasNot("Resolving")
+}
+
 func TestStageFails(t *testing.T) {
 	g := conflict(t)
 	d := start(t, g.Dir, 120, 40)

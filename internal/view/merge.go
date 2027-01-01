@@ -256,6 +256,10 @@ func left(n int) string {
 
 func (a *App) failed(err error) {
 	m := a.mg
+	again := func() {
+		a.mg = nil
+		a.resolveFile(m.f.Path, "Read again")
+	}
 	switch {
 	case errors.Is(err, resolve.ErrOutside) && m.f.Session != nil:
 		a.ask = &prompt{text: "Nothing was written: " + err.Error() + ". s saves your result as a separate file, R reads the file again, Esc stays", keys: map[string]func(){
@@ -268,10 +272,11 @@ func (a *App) failed(err error) {
 			},
 			"R": func() {
 				a.store().Drop(m.f.Path)
-				a.mg = nil
-				a.resolveFile(m.f.Path, "Read again")
+				again()
 			},
 		}}
+	case errors.Is(err, resolve.ErrOutside): // a whole file has no result to save
+		a.ask = &prompt{text: sentence(err.Error()) + ". R reads the file again, Esc stays", keys: map[string]func(){"R": again}}
 	case errors.Is(err, resolve.ErrNotStaged):
 		a.msg = err.Error() + ". W tries again"
 	default:
